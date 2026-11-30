@@ -1,0 +1,20 @@
+{
+  "name": "財務半年盤整",
+  "short_name": "半年盤整",
+  "description": "專為 iPhone Safari 設計的個人薪水、存錢達標與資產盤點 PWA",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F8FA",
+  "theme_color": "#F7F8FA",
+  "lang": "zh-TW",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
