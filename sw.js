@@ -1,4 +1,4 @@
-const CACHE_NAME = "finance-review-pwa-v1";
+const CACHE_NAME = "finance-review-pwa-v2";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -28,7 +28,6 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  // GAS API 與非 GET 請求一律直接走網路，不快取
   if (req.method !== "GET" || req.url.includes("script.google.com") || req.url.includes("googleusercontent.com")) {
     return;
   }
@@ -44,7 +43,7 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() => cached);
-      return cached || networkFetch;
+      return networkFetch.catch(() => cached);
     })
   );
 });

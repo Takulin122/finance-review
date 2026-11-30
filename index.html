@@ -56,11 +56,11 @@
 
     <!-- 未設定連線提示橫幅 -->
     <div id="setup-banner" class="setup-banner hidden">
-      <span>尚未綁定雲端試算表，目前資料僅暫存於本機</span>
+      <span>尚未綁定雲端試算表，目前資料暫存於手機本機</span>
       <button id="btn-banner-setup" type="button" class="setup-banner-btn">前往設定</button>
     </div>
 
-    <!-- 共用年月選擇器（於薪水／存錢／盤點分頁顯示，2026-01 ~ 2065-12 連續順序） -->
+    <!-- 共用年月選擇器（於薪水／盤點存錢分頁顯示，2026-01 ~ 2065-12 連續順序） -->
     <div id="shared-ym-bar" class="shared-ym-bar hidden">
       <button id="btn-prev-ym" type="button" class="ym-step-btn" aria-label="上一個月">← 上月</button>
       <div class="ym-select-wrap">
@@ -110,10 +110,10 @@
       </div>
 
       <!-- 最新資產盤點卡片 -->
-      <div class="card asset-hero-card">
+      <div class="card asset-hero-card" id="hero-go-checkup" role="button" tabindex="0">
         <div class="card-head-row">
           <div>
-            <span class="section-eyebrow">最新資產盤點</span>
+            <span class="section-eyebrow">最新資產總盤點（點擊前往盤點）</span>
             <h2 id="latest-asset-total" class="hero-amount">NT$ 0</h2>
           </div>
           <span id="latest-asset-ym" class="pill-badge">尚未盤點</span>
@@ -126,6 +126,47 @@
           <div class="metric-box">
             <span class="metric-label">最新戶頭總額</span>
             <span id="latest-asset-bank" class="metric-value">NT$ 0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 半年存錢達標進度卡片 -->
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h3 class="card-title">半年存錢達標進度</h3>
+            <p class="card-desc">盤點時自動依實際資產增減回推各月存款進度</p>
+          </div>
+          <span class="sub-hint">6 個月累計</span>
+        </div>
+
+        <!-- 現金存款進度 -->
+        <div class="progress-block">
+          <div class="progress-top">
+            <span class="progress-title">現金存款進度</span>
+            <span id="overview-cash-pct" class="progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="overview-cash-bar" class="progress-fill teal" style="width: 0%"></div>
+          </div>
+          <div class="progress-sub">
+            <span id="overview-cash-saved-text">已存 NT$ 0</span>
+            <span id="overview-cash-goal-text">半年目標 NT$ 480,000</span>
+          </div>
+        </div>
+
+        <!-- 帳戶存款進度 -->
+        <div class="progress-block mt-3">
+          <div class="progress-top">
+            <span class="progress-title">戶頭存款進度</span>
+            <span id="overview-bank-pct" class="progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="overview-bank-bar" class="progress-fill emerald" style="width: 0%"></div>
+          </div>
+          <div class="progress-sub">
+            <span id="overview-bank-saved-text">已存 NT$ 0</span>
+            <span id="overview-bank-goal-text">半年目標 NT$ 270,000</span>
           </div>
         </div>
       </div>
@@ -150,13 +191,11 @@
 
         <div class="clinic-split-row">
           <div class="clinic-chip haopin">
-            <span class="clinic-dot haopin"></span>
-            <span class="clinic-chip-name">皓品診所合計</span>
+            <span class="clinic-chip-name"><i class="clinic-dot haopin"></i>皓品診所合計</span>
             <strong id="overview-haopin-total" class="clinic-chip-val">NT$ 0</strong>
           </div>
           <div class="clinic-chip yuansheng">
-            <span class="clinic-dot yuansheng"></span>
-            <span class="clinic-chip-name">員生醫院合計</span>
+            <span class="clinic-chip-name"><i class="clinic-dot yuansheng"></i>員生醫院合計</span>
             <strong id="overview-yuansheng-total" class="clinic-chip-val">NT$ 0</strong>
           </div>
         </div>
@@ -167,57 +206,19 @@
         </div>
       </div>
 
-      <!-- 半年存錢達標進度卡片 -->
-      <div class="card">
-        <div class="card-head-row">
-          <h3 class="card-title">半年存錢達標進度</h3>
-          <span class="sub-hint">6 個月累計</span>
-        </div>
-
-        <!-- 現金存款進度 -->
-        <div class="progress-block">
-          <div class="progress-top">
-            <span class="progress-title">現金存款進度</span>
-            <span id="overview-cash-pct" class="progress-pct">0%</span>
-          </div>
-          <div class="progress-track">
-            <div id="overview-cash-bar" class="progress-fill teal" style="width: 0%"></div>
-          </div>
-          <div class="progress-sub">
-            <span id="overview-cash-saved-text">已存 NT$ 0</span>
-            <span id="overview-cash-goal-text">半年目標 NT$ 480,000</span>
-          </div>
-        </div>
-
-        <!-- 帳戶存款進度 -->
-        <div class="progress-block mt-3">
-          <div class="progress-top">
-            <span class="progress-title">帳戶存款進度</span>
-            <span id="overview-bank-pct" class="progress-pct">0%</span>
-          </div>
-          <div class="progress-track">
-            <div id="overview-bank-bar" class="progress-fill emerald" style="width: 0%"></div>
-          </div>
-          <div class="progress-sub">
-            <span id="overview-bank-saved-text">已存 NT$ 0</span>
-            <span id="overview-bank-goal-text">半年目標 NT$ 270,000</span>
-          </div>
-        </div>
-      </div>
-
       <!-- 6 個月登記狀態矩陣（防漏登總表） -->
       <div class="card">
         <div class="card-head-row">
           <div>
-            <h3 class="card-title">6 個月登記狀態矩陣</h3>
-            <p class="card-desc">點擊任一燈號可直接跳轉至該月份快速補登</p>
+            <h3 class="card-title">6 個月狀態矩陣</h3>
+            <p class="card-desc">點擊燈號可直接跳轉至對應月份補登薪水或盤點</p>
           </div>
         </div>
 
         <div class="matrix-legend">
-          <span><i class="dot green"></i>已登記／達標</span>
-          <span><i class="dot orange"></i>部分存入</span>
-          <span><i class="dot gray"></i>未登記</span>
+          <span><i class="dot green"></i>已登／達標</span>
+          <span><i class="dot orange"></i>部分達標</span>
+          <span><i class="dot gray"></i>未紀錄</span>
         </div>
 
         <div class="matrix-table-wrap">
@@ -228,7 +229,7 @@
                 <th>皓品</th>
                 <th>員生</th>
                 <th id="matrix-th-cash">現金 8萬</th>
-                <th id="matrix-th-bank">帳戶 4.5萬</th>
+                <th id="matrix-th-bank">戶頭 4.5萬</th>
               </tr>
             </thead>
             <tbody id="overview-matrix-body"></tbody>
@@ -287,145 +288,136 @@
       <div id="salary-history-list" class="history-stack"></div>
     </section>
 
-    <!-- ==================== 分頁 3：存錢（每月手動確認） ==================== -->
-    <section id="tab-savings" class="tab-panel">
-      <!-- 卡片 1：現金存款 -->
-      <div class="card savings-card">
-        <div class="card-head-row">
+    <!-- ==================== 分頁 3：盤點存錢（合併頁：支援每月計／隔數月計） ==================== -->
+    <section id="tab-checkup" class="tab-panel">
+      <!-- 卡片 1：日期區間判斷 ＆ 本期應存目標 -->
+      <div class="card period-target-card">
+        <div class="card-head-row" style="margin-bottom: 10px;">
           <div>
-            <span class="section-eyebrow">每月現金儲蓄</span>
-            <h2 id="savings-cash-title" class="card-title-lg">現金存款（目標 NT$ 80,000）</h2>
+            <span id="checkup-mode-eyebrow" class="section-eyebrow">自動判斷盤點區間</span>
+            <h2 id="checkup-period-title" class="card-title-lg">本期應存目標</h2>
           </div>
-          <span id="savings-cash-badge" class="status-pill gray">尚未登記</span>
+          <span id="checkup-status-tag" class="status-pill gray">未盤點</span>
         </div>
 
-        <div class="savings-current-row">
-          <span class="metric-label">本月已登記現金存入</span>
-          <strong id="savings-cash-current" class="savings-big-val">NT$ 0</strong>
+        <!-- 首次盤點專屬模式切換（僅在沒有更早歷史盤點時顯示） -->
+        <div id="first-checkup-box" class="first-mode-box hidden">
+          <p class="first-mode-tip">系統偵測到這是你的<strong>第一筆盤點</strong>，請選擇計算方式：</p>
+          <div class="seg-group two-cols">
+            <button type="button" class="seg-btn active" data-first-mode="VERIFY">直接驗收存錢目標</button>
+            <button type="button" class="seg-btn" data-first-mode="BASELINE">設為初始老本起點</button>
+          </div>
+          <div id="first-months-stepper" class="months-stepper-row">
+            <span>本次累積驗收月數：</span>
+            <div class="stepper-controls">
+              <button id="btn-first-m-minus" type="button" class="step-circle-btn">−</button>
+              <strong id="first-months-val">1 個月</strong>
+              <button id="btn-first-m-plus" type="button" class="step-circle-btn">＋</button>
+            </div>
+          </div>
+          <p id="first-baseline-note" class="first-baseline-note hidden">
+            將目前現金與戶頭存為「初始資產起點」。下次（不論隔 1 個月或好幾個月）再來盤點時，系統就會自動算出期間應存金額、缺口與可花額度！
+          </p>
         </div>
 
-        <div class="progress-track">
-          <div id="savings-cash-bar" class="progress-fill teal" style="width: 0%"></div>
-        </div>
+        <!-- 應存金額與目標水位明細 -->
+        <div id="target-breakdown-box" class="target-breakdown-box">
+          <div class="target-total-banner">
+            <div>
+              <span id="target-gain-label" class="target-banner-label">本次應增加存款（1 個月）</span>
+              <strong id="target-gain-total" class="target-banner-num">+NT$ 125,000</strong>
+            </div>
+            <div class="target-level-right">
+              <span class="target-banner-label">應達總資產水位</span>
+              <strong id="target-grand-level" class="target-level-num">NT$ 125,000</strong>
+            </div>
+          </div>
 
-        <button id="btn-quick-cash" type="button" class="quick-goal-btn teal">
-          ✓ 一鍵達標（NT$ 80,000）
-        </button>
-
-        <div class="custom-save-row">
-          <input
-            id="input-savings-cash"
-            type="text"
-            inputmode="numeric"
-            pattern="[0-9]*"
-            autocomplete="off"
-            placeholder="自訂金額（輸入 0 可重設）"
-            class="money-input-sm"
-          />
-          <button id="btn-save-cash" type="button" class="secondary-save-btn">儲存</button>
+          <div class="target-split-grid">
+            <div class="target-mini-item">
+              <span class="target-mini-title"><i class="dot green"></i>現金應存 <strong id="target-cash-gain">+8萬</strong></span>
+              <span id="target-cash-level" class="target-mini-sub">應達 NT$ 80,000</span>
+            </div>
+            <div class="target-mini-item">
+              <span class="target-mini-title"><i class="dot green"></i>戶頭應存 <strong id="target-bank-gain">+4.5萬</strong></span>
+              <span id="target-bank-level" class="target-mini-sub">應達 NT$ 45,000</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- 卡片 2：帳戶存款 -->
-      <div class="card savings-card">
-        <div class="card-head-row">
-          <div>
-            <span class="section-eyebrow">每月帳戶儲蓄</span>
-            <h2 id="savings-bank-title" class="card-title-lg">帳戶存款（目標 NT$ 45,000）</h2>
-          </div>
-          <span id="savings-bank-badge" class="status-pill gray">尚未登記</span>
-        </div>
-
-        <div class="savings-current-row">
-          <span class="metric-label">本月已登記帳戶存入</span>
-          <strong id="savings-bank-current" class="savings-big-val">NT$ 0</strong>
-        </div>
-
-        <div class="progress-track">
-          <div id="savings-bank-bar" class="progress-fill emerald" style="width: 0%"></div>
-        </div>
-
-        <button id="btn-quick-bank" type="button" class="quick-goal-btn emerald">
-          ✓ 一鍵達標（NT$ 45,000）
-        </button>
-
-        <div class="custom-save-row">
-          <input
-            id="input-savings-bank"
-            type="text"
-            inputmode="numeric"
-            pattern="[0-9]*"
-            autocomplete="off"
-            placeholder="自訂金額（輸入 0 可重設）"
-            class="money-input-sm"
-          />
-          <button id="btn-save-bank" type="button" class="secondary-save-btn">儲存</button>
-        </div>
-      </div>
-
-      <!-- 近期月份達標清單 -->
+      <!-- 卡片 2：輸入目前現金與戶頭 ＆ 即時試算「還短缺多少／還能花多少」 -->
       <div class="card">
-        <div class="card-head-row">
-          <h3 class="card-title">近期月份達標清單</h3>
-          <span class="sub-hint">點擊月份切換修改</span>
-        </div>
-        <div id="savings-recent-list" class="recent-list"></div>
-      </div>
-    </section>
-
-    <!-- ==================== 分頁 4：盤點（每月現金與戶頭總額） ==================== -->
-    <section id="tab-assets" class="tab-panel">
-      <div class="card">
-        <div class="card-head-row">
+        <form id="form-checkup" class="stack-form" novalidate>
           <div>
-            <h2 class="card-title">每月資產總額盤點</h2>
-            <p class="card-desc">同月份重複儲存將自動覆蓋更新該月盤點紀錄</p>
-          </div>
-          <span id="asset-ym-tag" class="status-pill gray">未盤點</span>
-        </div>
-
-        <form id="form-assets" class="stack-form" novalidate>
-          <div>
-            <label for="input-asset-cash" class="field-label">目前現金總金額（NT$）</label>
+            <div class="label-with-quick">
+              <label for="input-asset-cash" class="field-label mb-0">目前手邊現金總額</label>
+              <button id="btn-fill-target-cash" type="button" class="quick-fill-link">帶入應達金額</button>
+            </div>
             <input
               id="input-asset-cash"
               type="text"
               inputmode="numeric"
               pattern="[0-9]*"
               autocomplete="off"
-              placeholder="NT$ 0"
+              placeholder="輸入目前現金 NT$"
               class="money-input"
             />
           </div>
 
           <div>
-            <label for="input-asset-bank" class="field-label">目前戶頭總金額（NT$）</label>
+            <div class="label-with-quick">
+              <label for="input-asset-bank" class="field-label mb-0">目前銀行戶頭總額</label>
+              <button id="btn-fill-target-bank" type="button" class="quick-fill-link">帶入應達金額</button>
+            </div>
             <input
               id="input-asset-bank"
               type="text"
               inputmode="numeric"
               pattern="[0-9]*"
               autocomplete="off"
-              placeholder="NT$ 0"
+              placeholder="輸入目前戶頭 NT$"
               class="money-input"
             />
           </div>
 
-          <!-- 即時計算合計與前期增減 -->
-          <div class="asset-live-preview">
-            <div class="preview-main">
-              <span class="metric-label">本月盤點合計（現金＋戶頭）</span>
-              <strong id="asset-live-total" class="preview-total-num">NT$ 0</strong>
+          <!-- 核心結果雙大卡：還短缺多少 vs 我還能花多少 -->
+          <div id="verdict-panel" class="verdict-panel">
+            <div class="verdict-cards-grid">
+              <div id="shortfall-card" class="verdict-box neutral">
+                <span class="verdict-label">目前還短缺</span>
+                <strong id="verdict-shortfall" class="verdict-amount">NT$ 0</strong>
+                <span id="verdict-shortfall-sub" class="verdict-sub">輸入上方金額即時試算</span>
+              </div>
+
+              <div id="spendable-card" class="verdict-box neutral">
+                <span class="verdict-label">我還能花多少錢</span>
+                <strong id="verdict-spendable" class="verdict-amount">NT$ 0</strong>
+                <span id="verdict-spendable-sub" class="verdict-sub">扣除應存目標後餘額</span>
+              </div>
             </div>
-            <div class="preview-diff-row">
-              <span id="asset-prev-label" class="metric-label">與前一已盤點月份相比</span>
-              <strong id="asset-live-diff" class="diff-badge neutral">尚無前期紀錄</strong>
+
+            <!-- 現金與戶頭個別差距診斷 -->
+            <div id="verdict-details" class="verdict-details">
+              <div class="verdict-detail-row">
+                <span>目前盤點總資產（現金＋戶頭）</span>
+                <strong id="live-now-total">NT$ 0</strong>
+              </div>
+              <div id="row-cash-gap" class="verdict-detail-row">
+                <span>現金水位狀態</span>
+                <strong id="live-cash-gap-text">—</strong>
+              </div>
+              <div id="row-bank-gap" class="verdict-detail-row">
+                <span>戶頭水位狀態</span>
+                <strong id="live-bank-gap-text">—</strong>
+              </div>
+              <div id="rebalance-tip" class="rebalance-tip hidden"></div>
             </div>
           </div>
 
           <div class="asset-btn-row">
-            <button type="submit" class="primary-action-btn flex-1">儲存本月盤點</button>
-            <button id="btn-delete-asset" type="button" class="danger-outline-btn hidden">刪除此月</button>
+            <button type="submit" class="primary-action-btn flex-1">儲存盤點（自動換算存錢進度）</button>
+            <button id="btn-delete-asset" type="button" class="danger-outline-btn hidden">刪除</button>
           </div>
         </form>
       </div>
@@ -433,25 +425,25 @@
       <!-- 歷史盤點折線圖 -->
       <div class="card">
         <div class="card-head-row">
-          <h3 class="card-title">歷史盤點趨勢圖</h3>
-          <span id="asset-chart-hint" class="sub-hint">總資產變化</span>
+          <h3 class="card-title">資產成長趨勢圖</h3>
+          <span class="sub-hint">歷次盤點紀錄</span>
         </div>
         <div id="asset-line-chart" class="svg-chart-wrap" aria-label="歷史資產盤點折線圖"></div>
       </div>
 
-      <!-- 歷史盤點月份清單 -->
+      <!-- 歷史盤點清單 -->
       <div class="card">
         <div class="card-head-row">
-          <h3 class="card-title">歷史盤點清單</h3>
-          <span class="sub-hint">點擊帶入修改</span>
+          <h3 class="card-title">歷次盤點紀錄（支援跨月）</h3>
+          <span class="sub-hint">點擊切換檢視</span>
         </div>
         <div id="asset-history-list" class="recent-list"></div>
       </div>
     </section>
   </main>
 
-  <!-- 底部固定 4 分頁導覽列（支援 iPhone Safe Area） -->
-  <nav class="bottom-tab-bar" role="tablist" aria-label="主要功能導覽">
+  <!-- 底部固定 3 分頁導覽列（支援 iPhone Safe Area） -->
+  <nav class="bottom-tab-bar three-tabs" role="tablist" aria-label="主要功能導覽">
     <button type="button" class="tab-item active" data-tab="overview" role="tab" aria-selected="true">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="7" height="9" rx="1.5" />
@@ -471,21 +463,11 @@
       <span>薪水</span>
     </button>
 
-    <button type="button" class="tab-item" data-tab="savings" role="tab" aria-selected="false">
+    <button type="button" class="tab-item" data-tab="checkup" role="tab" aria-selected="false">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z" />
-        <path d="M2 9v1c0 1.1.9 2 2 2h1" />
-        <path d="M16 11h.01" />
+        <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
       </svg>
-      <span>存錢</span>
-    </button>
-
-    <button type="button" class="tab-item" data-tab="assets" role="tab" aria-selected="false">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 3v18h18" />
-        <path d="m19 9-5 5-4-4-3 3" />
-      </svg>
-      <span>盤點</span>
+      <span>盤點存錢</span>
     </button>
   </nav>
 
@@ -493,11 +475,39 @@
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2 id="settings-modal-title" class="modal-title">雲端同步與目標設定</h2>
+        <h2 id="settings-modal-title" class="modal-title">雲端同步與月應存目標</h2>
         <button id="btn-close-settings" type="button" class="modal-close-btn" aria-label="關閉">✕</button>
       </div>
 
       <form id="form-settings" class="stack-form" novalidate>
+        <div class="settings-group">
+          <h3 class="settings-subtitle">每月應存目標（跨月盤點會自動乘上月數）</h3>
+          <div class="two-col-inputs">
+            <div>
+              <label for="input-goal-cash" class="field-label">每月現金應存</label>
+              <input
+                id="input-goal-cash"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                placeholder="NT$ 80,000"
+                class="money-input-sm"
+              />
+            </div>
+            <div>
+              <label for="input-goal-bank" class="field-label">每月戶頭應存</label>
+              <input
+                id="input-goal-bank"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                placeholder="NT$ 45,000"
+                class="money-input-sm"
+              />
+            </div>
+          </div>
+        </div>
+
         <div class="settings-group">
           <h3 class="settings-subtitle">Google 試算表連線（僅存於本機）</h3>
           <label for="input-gas-url" class="field-label">GAS 網路應用程式網址（/exec 結尾）</label>
@@ -524,35 +534,7 @@
           </div>
         </div>
 
-        <div class="settings-group">
-          <h3 class="settings-subtitle">每月儲蓄目標設定</h3>
-          <div class="two-col-inputs">
-            <div>
-              <label for="input-goal-cash" class="field-label">現金月目標</label>
-              <input
-                id="input-goal-cash"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                placeholder="NT$ 80,000"
-                class="money-input-sm"
-              />
-            </div>
-            <div>
-              <label for="input-goal-bank" class="field-label">帳戶月目標</label>
-              <input
-                id="input-goal-bank"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                placeholder="NT$ 45,000"
-                class="money-input-sm"
-              />
-            </div>
-          </div>
-        </div>
-
-        <button type="submit" class="primary-action-btn">儲存設定並立即同步</button>
+        <button type="submit" class="primary-action-btn">儲存設定</button>
 
         <div class="settings-utility-row">
           <button id="btn-force-pull" type="button" class="utility-btn">手動拉取最新試算表</button>
