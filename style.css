@@ -994,300 +994,255 @@ body {
   color: var(--yuansheng-color);
 }
 
-/* ==================== 合併盤點存錢與試算卡片 ==================== */
-.seg-group.two-cols {
-  grid-template-columns: repeat(2, 1fr);
+/* ==================== 當下累計目標面板（紅字差額／綠字餘額） ==================== */
+.live-goal-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.status-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
+.board-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.date-detect-pill {
   font-size: 12px;
   font-weight: 700;
+  color: var(--brand-primary);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+.calibrate-btn {
+  border: 1px solid var(--border-subtle);
+  background: #F8FAFC;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.board-main-balance {
+  text-align: center;
+  padding: 16px 12px;
+  border-radius: 16px;
+  background: #F8FAFC;
+  border: 1px solid #EEF2F6;
+}
+
+.diff-caption {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.diff-hero-num {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  margin: 6px 0 4px;
+}
+
+/* 嚴格規定：餘額綠色、差額紅色 */
+.is-surplus {
+  color: #16A34A !important;
+}
+
+.is-deficit {
+  color: #DC2626 !important;
+}
+
+.diff-inline-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
   white-space: nowrap;
 }
 
-.status-pill.green {
-  background: var(--ok-green-soft);
-  color: var(--ok-green-text);
+.diff-inline-badge.is-surplus {
+  background: #DCFCE7;
+  border: 1px solid #86EFAC;
+  color: #15803D !important;
 }
 
-.status-pill.orange {
-  background: var(--warn-orange-soft);
-  color: var(--warn-orange-text);
+.diff-inline-badge.is-deficit {
+  background: #FEE2E2;
+  border: 1px solid #FECACA;
+  color: #DC2626 !important;
 }
 
-.status-pill.gray {
-  background: var(--neutral-gray-soft);
-  color: #64748B;
+.diff-sub-note {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0;
 }
 
-.first-mode-box {
+.bucket-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.bucket-card {
   background: #F8FAFC;
   border: 1px solid #E2E8F0;
-  border-radius: 14px;
-  padding: 12px;
-  margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.first-mode-tip {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.months-stepper-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  padding-top: 2px;
-}
-
-.stepper-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.step-circle-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid var(--border-subtle);
-  background: #FFFFFF;
-  color: var(--brand-primary);
-  font-size: 16px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.first-baseline-note {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.target-breakdown-box {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.target-total-banner {
-  background: linear-gradient(135deg, #F0FDFA 0%, #ECFDF5 100%);
-  border: 1px solid #99F6E4;
-  border-radius: 14px;
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.target-banner-label {
-  display: block;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #0F766E;
-}
-
-.target-banner-num {
-  display: block;
-  font-size: 20px;
-  font-weight: 800;
-  color: #0F766E;
-  margin-top: 2px;
-}
-
-.target-level-right {
-  text-align: right;
-}
-
-.target-level-num {
-  display: block;
-  font-size: 16px;
-  font-weight: 800;
-  color: var(--text-primary);
-  margin-top: 3px;
-}
-
-.target-split-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.target-mini-item {
-  background: #F8FAFC;
-  border: 1px solid #EEF2F6;
-  border-radius: 12px;
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.target-mini-title {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.target-mini-title strong {
-  color: var(--text-primary);
-}
-
-.target-mini-sub {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--brand-primary);
-}
-
-.label-with-quick {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.mb-0 {
-  margin-bottom: 0 !important;
-}
-
-.quick-fill-link {
-  border: none;
-  background: var(--brand-soft);
-  color: var(--brand-primary);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 4px 9px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.quick-fill-link:active {
-  transform: scale(0.96);
-}
-
-/* 核心雙大字結果卡：短缺 vs 還能花 */
-.verdict-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.verdict-cards-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.verdict-box {
   border-radius: 15px;
-  padding: 13px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  border: 1.5px solid var(--border-subtle);
-  background: #F8FAFC;
-  transition: all 0.2s ease;
-}
-
-.verdict-box.shortfall-alert {
-  background: #FEF2F2;
-  border-color: #FECACA;
-}
-.verdict-box.shortfall-alert .verdict-label { color: #B91C1C; }
-.verdict-box.shortfall-alert .verdict-amount { color: #DC2626; }
-.verdict-box.shortfall-alert .verdict-sub { color: #B91C1C; }
-
-.verdict-box.shortfall-clear {
-  background: var(--ok-green-soft);
-  border-color: #A7F3D0;
-}
-.verdict-box.shortfall-clear .verdict-label { color: var(--ok-green-text); }
-.verdict-box.shortfall-clear .verdict-amount { color: var(--ok-green-text); }
-.verdict-box.shortfall-clear .verdict-sub { color: #059669; }
-
-.verdict-box.spendable-ok {
-  background: linear-gradient(145deg, #0F766E 0%, #059669 100%);
-  border-color: transparent;
-  color: #FFFFFF;
-  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.22);
-}
-.verdict-box.spendable-ok .verdict-label { color: #CCFBF1; }
-.verdict-box.spendable-ok .verdict-amount { color: #FFFFFF; }
-.verdict-box.spendable-ok .verdict-sub { color: #A7F3D0; }
-
-.verdict-box.spendable-zero {
-  background: #F1F5F9;
-  border-color: #E2E8F0;
-}
-.verdict-box.spendable-zero .verdict-label { color: #64748B; }
-.verdict-box.spendable-zero .verdict-amount { color: #475569; }
-.verdict-box.spendable-zero .verdict-sub { color: #94A3B8; }
-
-.verdict-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.verdict-amount {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  margin-top: 1px;
-}
-
-.verdict-sub {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.verdict-details {
-  background: #F8FAFC;
-  border: 1px solid #EEF2F6;
-  border-radius: 13px;
-  padding: 11px 13px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
 
-.verdict-detail-row {
+.bucket-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12.5px;
-  color: var(--text-secondary);
 }
 
-.verdict-detail-row strong {
-  font-weight: 700;
+.bucket-name {
+  font-size: 13.5px;
+  font-weight: 800;
   color: var(--text-primary);
 }
 
-.rebalance-tip {
+.bucket-rule {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bucket-diff-num {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.progress-track.slim {
+  height: 7px;
+}
+
+.bucket-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.bucket-stats strong {
+  color: var(--text-primary);
+}
+
+/* 隨時記錄存錢雙大按鈕 */
+.deposit-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.deposit-big-btn {
+  border: none;
+  border-radius: 16px;
+  padding: 14px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.deposit-big-btn.cash-btn {
+  background: linear-gradient(135deg, #0F766E 0%, #0D9488 100%);
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.24);
+}
+
+.deposit-big-btn.bank-btn {
+  background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.24);
+}
+
+.deposit-big-btn:active {
+  transform: scale(0.97);
+}
+
+.deposit-plus {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.deposit-btn-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.deposit-btn-text strong {
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.deposit-btn-text span {
+  font-size: 11px;
+  opacity: 0.88;
+  margin-top: 2px;
+}
+
+.quick-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quick-chip-btn {
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quick-chip-btn:active {
+  transform: scale(0.96);
+}
+
+.metric-value-sm {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
   margin-top: 3px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--warn-orange-soft);
-  border: 1px solid #FDE68A;
-  color: var(--warn-orange-text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.45;
+}
+
+.mini-diff-text {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  margin-top: 3px;
 }
 
 .recent-list {
@@ -1298,7 +1253,7 @@ body {
 
 .recent-row-btn {
   width: 100%;
-  padding: 11px 12px;
+  padding: 12px 13px;
   border-radius: 12px;
   border: 1px solid #EEF2F6;
   background: #F8FAFC;
@@ -1310,26 +1265,27 @@ body {
   cursor: pointer;
 }
 
-.recent-row-btn.is-current {
-  border-color: var(--brand-primary);
-  background: var(--brand-soft);
+.recent-row-btn:active {
+  background: #F1F5F9;
 }
 
-.asset-btn-row {
-  display: flex;
-  gap: 8px;
-}
-
-.danger-outline-btn {
-  height: 50px;
-  padding: 0 14px;
-  border-radius: 14px;
-  border: 1.5px solid #FECACA;
-  background: #FEF2F2;
-  color: #DC2626;
-  font-size: 14px;
+.deposit-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12px;
   font-weight: 700;
-  white-space: nowrap;
+}
+
+.deposit-type-tag.cash {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+}
+
+.deposit-type-tag.bank {
+  background: var(--yuansheng-soft);
+  color: var(--yuansheng-color);
 }
 
 /* ==================== 底部固定 3 分頁導覽列 ==================== */

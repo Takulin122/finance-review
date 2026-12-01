@@ -1,17 +1,21 @@
 (() => {
   "use strict";
 
-  // ==================== 常數與儲存鍵值 ====================
+  // ==================== 常數設定 ====================
   const MIN_YEAR = 2026;
   const MAX_YEAR = 2065;
   const MIN_YM = "2026-01";
   const MAX_YM = "2065-12";
 
+  // 存錢目標固定自 2026.07 開始按月累加
+  const GOAL_START_YEAR = 2026;
+  const GOAL_START_MONTH = 7;
+
   const STORAGE_KEYS = {
     CONFIG: "fr_pwa_config_v1",
-    CACHE: "fr_pwa_cache_v1",
-    QUEUE: "fr_pwa_queue_v1",
-    PREFS: "fr_pwa_prefs_v2"
+    CACHE: "fr_pwa_cache_v3",
+    LEGACY_CACHE: "fr_pwa_cache_v1",
+    QUEUE: "fr_pwa_queue_v3"
   };
 
   const DEFAULT_SETTINGS = {
@@ -19,7 +23,7 @@
     bank_goal: 45000
   };
 
-  // 建立 2026-01 ~ 2065-12 連續 480 個月份陣列
+  // 建立 2026-01 ~ 2065-12 連續 480 個月份陣列（供薪水回溯與半年薪水總覽使用）
   const ALL_YMS = [];
   for (let y = MIN_YEAR; y <= MAX_YEAR; y++) {
     for (let m = 1; m <= 12; m++) {
@@ -27,62 +31,122 @@
     }
   }
 
-  // ==================== 台灣時區當下年月計算 ====================
-  function getTaipeiCurrentYm() {
+  // ==================== 台灣時區當下日期偵測 ====================
+  function getTaipeiNowParts() {
     try {
       const parts = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Taipei",
         year: "numeric",
-        month: "2-digit"
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
       }).formatToParts(new Date());
-      const year = parts.find((p) => p.type === "year")?.value || "2026";
-      const month = parts.find((p) => p.type === "month")?.value || "01";
-      const ym = `${year}-${month}`;
-      if (ym < MIN_YM) return MIN_YM;
-      if (ym > MAX_YM) return MAX_YM;
-      return ym;
+      const get = (t) => parts.find((p) => p.type === t)?.value || "";
+      const year = parseInt(get("year") || "2026", 10);
+      const month = parseInt(get("month") || "12", 10);
+      const ym = `${year}-${String(month).padStart(2, "0")}`;
+      const dateTimeStr = `${year}-${String(month).padStart(2, "0")}-${get("day")} ${get("hour")}:${get("minute")}`;
+      return {
+        year,
+        month,
+        ym: ym < MIN_YM ? MIN_YM : ym > MAX_YM ? MAX_YM : ym,
+        dotYm: `${year}.${String(month).padStart(2, "0")}`,
+        dateTimeStr
+      };
     } catch (_) {
-      return MIN_YM;
+      return {
+        year: 2026,
+        month: 12,
+        ym: "2026-12",
+        dotYm: "2026.12",
+        dateTimeStr: "2026-12-01 00:00"
+      };
     }
   }
 
+  /**
+   * 偵測台灣當下日期，計算自 2026.07 起至當下月份應累計的月數與目標金額
+   * 例如：2026.07 -> 1 個月；2026.12 -> 6 個月；2027.01 -> 7 個月
+   */
+  function computeCurrentGoalStatus() {
+    const now = getTaipeiNowParts();
+    const rawMonths = (now.year - GOAL_START_YEAR) * 12 + (now.month - GOAL_START_MONTH) + 1;
+    const monthsCount = Math.max(1, rawMonths);
+    const isBeforeStart = rawMonths < 1;
+
+    const cashMonthly = Number(state.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal;
+    const bankMonthly = Number(state.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal;
+
+    const cashTarget = cashMonthly * monthsCount;
+    const bankTarget = bankMonthly * monthsCount;
+    const totalTarget = cashTarget + bankTarget;
+
+    let cashSaved = 0;
+    let bankSaved = 0;
+    state.data.deposit_log.forEach((item) => {
+      const amt = Number(item.amount) || 0;
+      if (item.bucket === "bank") {
+        bankSaved += amt;
+      } else {
+        cashSaved += amt;
+      }
+    });
+
+    const totalSaved = cashSaved + bankSaved;
+
+    // 差額(<0) 與 餘額(>=0)
+    const cashDiff = cashSaved - cashTarget;
+    const bankDiff = bankSaved - bankTarget;
+    const totalDiff = totalSaved - totalTarget;
+
+    return {
+      dotYm: now.dotYm,
+      isBeforeStart,
+      monthsCount,
+      cashMonthly,
+      bankMonthly,
+      cashTarget,
+      bankTarget,
+      totalTarget,
+      cashSaved,
+      bankSaved,
+      totalSaved,
+      cashDiff,
+      bankDiff,
+      totalDiff
+    };
+  }
+
   // ==================== 全域狀態 ====================
-  const initialYm = getTaipeiCurrentYm();
-  const initialYear = parseInt(initialYm.slice(0, 4), 10);
-  const initialMonth = parseInt(initialYm.slice(5, 7), 10);
+  const initNow = getTaipeiNowParts();
 
   const state = {
-    activeTab: "overview", // overview | salary | checkup
-    selectedYm: initialYm,
+    activeTab: "savings", // savings | salary | overview
+    selectedYm: initNow.ym,
     selectedClinic: "皓品",
+    activeDepositBucket: "cash", // cash | bank
 
-    // 首次盤點（無更早歷史盤點時）設定
-    firstCheckupMode: "VERIFY", // VERIFY (直接驗收存錢目標) | BASELINE (設為初始老本起點)
-    firstVerifyMonths: 1,
+    // 半年薪水區間狀態
+    overviewMode: initNow.month <= 6 ? "H1" : "H2",
+    overviewYear: Math.min(MAX_YEAR, Math.max(MIN_YEAR, initNow.year)),
+    customStartYm: shiftYm(initNow.ym, -5),
 
-    // 總覽半年區間狀態
-    overviewMode: initialMonth <= 6 ? "H1" : "H2", // H1 | H2 | CUSTOM
-    overviewYear: initialYear,
-    customStartYm: shiftYm(initialYm, -5),
-
-    // 連線設定（僅存 localStorage）
     config: {
       gasUrl: "",
       pin: ""
     },
 
-    // 核心資料庫快取
     data: {
+      deposit_log: [],
       salary_log: [],
-      savings_monthly: [],
-      asset_snapshot: [],
       settings: { ...DEFAULT_SETTINGS }
     },
     lastSyncAt: "",
 
-    // 離線待同步佇列
     pendingQueue: [],
-    syncStatus: "offline", // synced | syncing | offline
+    syncStatus: "offline",
     syncErrorMsg: "",
     isFlushing: false
   };
@@ -95,19 +159,20 @@
     return ALL_YMS[nextIdx];
   }
 
-  function monthsBetween(earlierYm, laterYm) {
-    const idxA = ALL_YMS.indexOf(earlierYm);
-    const idxB = ALL_YMS.indexOf(laterYm);
-    if (idxA === -1 || idxB === -1) return 1;
-    return Math.max(1, idxB - idxA);
-  }
-
   function formatNTD(amount) {
     const n = Math.round(Number(amount) || 0);
     if (n < 0) {
       return `-NT$ ${Math.abs(n).toLocaleString("en-US")}`;
     }
     return `NT$ ${n.toLocaleString("en-US")}`;
+  }
+
+  function formatDiffSigned(diffAmount) {
+    const n = Math.round(Number(diffAmount) || 0);
+    if (n < 0) {
+      return `-NT$ ${Math.abs(n).toLocaleString("en-US")}`;
+    }
+    return `+NT$ ${n.toLocaleString("en-US")}`;
   }
 
   function formatShortWan(amount) {
@@ -156,11 +221,11 @@
     });
   }
 
-  function genId() {
+  function genId(prefix = "rec") {
     if (window.crypto && typeof window.crypto.randomUUID === "function") {
       return window.crypto.randomUUID();
     }
-    return "sal_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
   function nowIso() {
@@ -184,10 +249,10 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.classList.add("hidden");
-    }, 2600);
+    }, 2400);
   }
 
-  // ==================== 本地儲存（Offline-First） ====================
+  // ==================== 本地快取與無痛升級遷移 ====================
   function loadFromLocalStorage() {
     try {
       const rawCfg = localStorage.getItem(STORAGE_KEYS.CONFIG);
@@ -199,19 +264,6 @@
     } catch (_) {}
 
     try {
-      const rawPrefs = localStorage.getItem(STORAGE_KEYS.PREFS);
-      if (rawPrefs) {
-        const p = JSON.parse(rawPrefs);
-        if (p.firstCheckupMode === "BASELINE" || p.firstCheckupMode === "VERIFY") {
-          state.firstCheckupMode = p.firstCheckupMode;
-        }
-        if (Number(p.firstVerifyMonths) >= 1) {
-          state.firstVerifyMonths = Math.min(24, Math.round(Number(p.firstVerifyMonths)));
-        }
-      }
-    } catch (_) {}
-
-    try {
       const rawCache = localStorage.getItem(STORAGE_KEYS.CACHE);
       if (rawCache) {
         const parsedCache = JSON.parse(rawCache);
@@ -219,6 +271,24 @@
           applyServerSnapshot(parsedCache.data, false);
         }
         state.lastSyncAt = parsedCache.lastSyncAt || "";
+      } else {
+        // 若使用者在舊版已有薪水紀錄，自動無痛保留遷移過來
+        const legacy = localStorage.getItem(STORAGE_KEYS.LEGACY_CACHE);
+        if (legacy) {
+          const parsedLegacy = JSON.parse(legacy);
+          if (parsedLegacy && parsedLegacy.data) {
+            if (Array.isArray(parsedLegacy.data.salary_log)) {
+              state.data.salary_log = parsedLegacy.data.salary_log;
+            }
+            if (parsedLegacy.data.settings) {
+              state.data.settings = {
+                cash_goal: Number(parsedLegacy.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal,
+                bank_goal: Number(parsedLegacy.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal
+              };
+            }
+            saveCacheToLocalStorage();
+          }
+        }
       }
     } catch (_) {}
 
@@ -229,16 +299,6 @@
         if (Array.isArray(q)) state.pendingQueue = q;
       }
     } catch (_) {}
-  }
-
-  function savePrefsToLocalStorage() {
-    localStorage.setItem(
-      STORAGE_KEYS.PREFS,
-      JSON.stringify({
-        firstCheckupMode: state.firstCheckupMode,
-        firstVerifyMonths: state.firstVerifyMonths
-      })
-    );
   }
 
   function saveConfigToLocalStorage() {
@@ -261,9 +321,12 @@
 
   function applyServerSnapshot(serverData, persist = true) {
     if (!serverData) return;
-    state.data.salary_log = Array.isArray(serverData.salary_log) ? serverData.salary_log : [];
-    state.data.savings_monthly = Array.isArray(serverData.savings_monthly) ? serverData.savings_monthly : [];
-    state.data.asset_snapshot = Array.isArray(serverData.asset_snapshot) ? serverData.asset_snapshot : [];
+    if (Array.isArray(serverData.deposit_log)) {
+      state.data.deposit_log = serverData.deposit_log;
+    }
+    if (Array.isArray(serverData.salary_log)) {
+      state.data.salary_log = serverData.salary_log;
+    }
     const s = serverData.settings || {};
     state.data.settings = {
       cash_goal: Number(s.cash_goal) > 0 ? Number(s.cash_goal) : DEFAULT_SETTINGS.cash_goal,
@@ -274,7 +337,7 @@
     }
   }
 
-  // ==================== GAS 雲端同步引擎（避開 Safari CORS Preflight） ====================
+  // ==================== GAS 雲端同步引擎 ====================
   function hasCloudConfig() {
     return Boolean(state.config.gasUrl && state.config.pin);
   }
@@ -391,203 +454,7 @@
     }
   }
 
-  // ==================== 跨月盤點核心計算模型 ====================
-  function getPreviousAssetSnapshot(targetYm) {
-    const candidates = state.data.asset_snapshot
-      .filter((r) => r.year_month < targetYm)
-      .sort((a, b) => b.year_month.localeCompare(a.year_month));
-    return candidates.length > 0 ? candidates[0] : null;
-  }
-
-  /**
-   * 根據目標月份自動判斷：上次盤點月份、相隔月數、本期應存金額、應達總額水位
-   */
-  function computeCheckupContext(targetYm) {
-    const cashGoal = Number(state.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal;
-    const bankGoal = Number(state.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal;
-    const prev = getPreviousAssetSnapshot(targetYm);
-
-    if (prev) {
-      const elapsedMonths = monthsBetween(prev.year_month, targetYm);
-      const baseCash = Number(prev.cash_total) || 0;
-      const baseBank = Number(prev.bank_total) || 0;
-      const requiredCashGain = cashGoal * elapsedMonths;
-      const requiredBankGain = bankGoal * elapsedMonths;
-      const targetCashLevel = baseCash + requiredCashGain;
-      const targetBankLevel = baseBank + requiredBankGain;
-
-      return {
-        hasPrev: true,
-        isBaselineOnly: false,
-        prevYm: prev.year_month,
-        elapsedMonths,
-        baseCash,
-        baseBank,
-        requiredCashGain,
-        requiredBankGain,
-        requiredTotalGain: requiredCashGain + requiredBankGain,
-        targetCashLevel,
-        targetBankLevel,
-        targetGrandLevel: targetCashLevel + targetBankLevel
-      };
-    }
-
-    // 尚無更早的盤點紀錄（首次盤點）
-    if (state.firstCheckupMode === "BASELINE") {
-      return {
-        hasPrev: false,
-        isBaselineOnly: true,
-        prevYm: null,
-        elapsedMonths: 1,
-        baseCash: 0,
-        baseBank: 0,
-        requiredCashGain: cashGoal,
-        requiredBankGain: bankGoal,
-        requiredTotalGain: cashGoal + bankGoal,
-        targetCashLevel: 0,
-        targetBankLevel: 0,
-        targetGrandLevel: 0
-      };
-    }
-
-    const m = Math.max(1, state.firstVerifyMonths);
-    const reqCash = cashGoal * m;
-    const reqBank = bankGoal * m;
-    return {
-      hasPrev: false,
-      isBaselineOnly: false,
-      prevYm: null,
-      elapsedMonths: m,
-      baseCash: 0,
-      baseBank: 0,
-      requiredCashGain: reqCash,
-      requiredBankGain: reqBank,
-      requiredTotalGain: reqCash + reqBank,
-      targetCashLevel: reqCash,
-      targetBankLevel: reqBank,
-      targetGrandLevel: reqCash + reqBank
-    };
-  }
-
-  /**
-   * 儲存或刪除盤點後，依歷次盤點自動回推各月份的實際存錢進度（依序填滿法 Waterfall）
-   * 讓偷懶幾個月才盤點一次的人，「總覽」頁的半年進度與月份燈號也能全自動精準對齊！
-   */
-  function syncSavingsFromAssetSnapshots() {
-    const cashGoal = Number(state.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal;
-    const bankGoal = Number(state.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal;
-
-    const sorted = [...state.data.asset_snapshot].sort((a, b) =>
-      a.year_month.localeCompare(b.year_month)
-    );
-
-    const newSavingsMap = {};
-
-    if (sorted.length > 0) {
-      // 處理第 1 筆盤點
-      const first = sorted[0];
-      if (state.firstCheckupMode === "VERIFY") {
-        const mCount = Math.max(1, state.firstVerifyMonths);
-        const months = [];
-        for (let i = mCount - 1; i >= 0; i--) {
-          const ym = shiftYm(first.year_month, -i);
-          if (!months.includes(ym)) months.push(ym);
-        }
-        distributeGainToMonths(
-          months,
-          Number(first.cash_total) || 0,
-          Number(first.bank_total) || 0,
-          cashGoal,
-          bankGoal,
-          newSavingsMap
-        );
-      } else {
-        // 初始老本起點模式：起點當月不將既有老本算作當月新存款
-        newSavingsMap[first.year_month] = { cash_saved: 0, bank_saved: 0 };
-      }
-
-      // 處理後續每一段（支援隔 1 個月或隔 N 個月）
-      for (let i = 1; i < sorted.length; i++) {
-        const prev = sorted[i - 1];
-        const curr = sorted[i];
-        const diffCount = monthsBetween(prev.year_month, curr.year_month);
-        const spanMonths = [];
-        for (let step = 1; step <= diffCount; step++) {
-          spanMonths.push(shiftYm(prev.year_month, step));
-        }
-        const actualCashGain = Math.max(0, (Number(curr.cash_total) || 0) - (Number(prev.cash_total) || 0));
-        const actualBankGain = Math.max(0, (Number(curr.bank_total) || 0) - (Number(prev.bank_total) || 0));
-
-        distributeGainToMonths(
-          spanMonths,
-          actualCashGain,
-          actualBankGain,
-          cashGoal,
-          bankGoal,
-          newSavingsMap
-        );
-      }
-    }
-
-    // 比對既有 savings_monthly，找出需要更新同步的月份
-    const oldMap = {};
-    state.data.savings_monthly.forEach((r) => {
-      oldMap[r.year_month] = {
-        cash_saved: Number(r.cash_saved) || 0,
-        bank_saved: Number(r.bank_saved) || 0
-      };
-    });
-
-    const allTouchedYms = new Set([...Object.keys(oldMap), ...Object.keys(newSavingsMap)]);
-    const ops = [];
-    const updatedList = [];
-
-    allTouchedYms.forEach((ym) => {
-      const nextVal = newSavingsMap[ym] || { cash_saved: 0, bank_saved: 0 };
-      const prevVal = oldMap[ym] || { cash_saved: 0, bank_saved: 0 };
-
-      if (nextVal.cash_saved > 0 || nextVal.bank_saved > 0) {
-        updatedList.push({
-          year_month: ym,
-          cash_saved: nextVal.cash_saved,
-          bank_saved: nextVal.bank_saved,
-          updated_at: nowIso()
-        });
-      }
-
-      if (nextVal.cash_saved !== prevVal.cash_saved || nextVal.bank_saved !== prevVal.bank_saved) {
-        ops.push({
-          action: "upsert_savings",
-          year_month: ym,
-          cash_saved: nextVal.cash_saved,
-          bank_saved: nextVal.bank_saved
-        });
-      }
-    });
-
-    state.data.savings_monthly = updatedList;
-    return ops;
-  }
-
-  function distributeGainToMonths(months, totalCashGain, totalBankGain, cashGoal, bankGoal, outMap) {
-    let remCash = Math.max(0, Math.round(totalCashGain));
-    let remBank = Math.max(0, Math.round(totalBankGain));
-
-    for (let i = 0; i < months.length; i++) {
-      const ym = months[i];
-      const isLast = i === months.length - 1;
-      const allocCash = isLast ? remCash : Math.min(remCash, cashGoal);
-      const allocBank = isLast ? remBank : Math.min(remBank, bankGoal);
-      remCash -= allocCash;
-      remBank -= allocBank;
-      outMap[ym] = {
-        cash_saved: allocCash,
-        bank_saved: allocBank
-      };
-    }
-  }
-
-  // ==================== 初始化下拉選單選項 ====================
+  // ==================== 初始化年月下拉選單 ====================
   function populateYearMonthSelectors() {
     const sharedSelect = document.getElementById("shared-ym-select");
     sharedSelect.innerHTML = ALL_YMS.map(
@@ -624,7 +491,7 @@
     document.getElementById("custom-end-ym").value = endYm;
   }
 
-  // ==================== 畫面渲染：頂部同步與年月列 ====================
+  // ==================== 畫面渲染：頂部狀態列 ====================
   function renderHeaderSyncStatus() {
     const badge = document.getElementById("sync-badge");
     const text = document.getElementById("sync-text");
@@ -670,10 +537,11 @@
 
   function renderSharedYmBar() {
     const bar = document.getElementById("shared-ym-bar");
-    if (state.activeTab === "overview") {
-      bar.classList.add("hidden");
-    } else {
+    // 只有「薪水登記」分頁需要切換月份；存錢頁與總覽頁不顯示頂部月份列
+    if (state.activeTab === "salary") {
       bar.classList.remove("hidden");
+    } else {
+      bar.classList.add("hidden");
     }
 
     const select = document.getElementById("shared-ym-select");
@@ -686,254 +554,99 @@
     document.getElementById("btn-next-ym").disabled = idx >= ALL_YMS.length - 1;
   }
 
-  // ==================== 畫面渲染：分頁 1 總覽 ====================
-  function getOverviewSixMonths() {
-    if (state.overviewMode === "H1") {
-      return [1, 2, 3, 4, 5, 6].map((m) => `${state.overviewYear}-${String(m).padStart(2, "0")}`);
-    }
-    if (state.overviewMode === "H2") {
-      return [7, 8, 9, 10, 11, 12].map((m) => `${state.overviewYear}-${String(m).padStart(2, "0")}`);
-    }
-    const startIdx = Math.max(0, Math.min(ALL_YMS.length - 6, ALL_YMS.indexOf(state.customStartYm)));
-    return ALL_YMS.slice(startIdx, startIdx + 6);
-  }
+  // ==================== 畫面渲染：分頁 1 存錢目標（不以月份分，紅字差額／綠字餘額） ====================
+  function renderSavingsTab() {
+    const st = computeCurrentGoalStatus();
 
-  function renderOverviewTab() {
-    document.querySelectorAll("[data-range-mode]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.rangeMode === state.overviewMode);
-    });
+    // 頂部自動偵測日期膠囊
+    document.getElementById("board-date-badge").textContent = st.isBeforeStart
+      ? `當下：${st.dotYm}（預覽 2026.07 首月目標）`
+      : `當下：${st.dotYm}（自 2026.07 起累計 ${st.monthsCount} 個月）`;
 
-    const halfControls = document.getElementById("overview-half-controls");
-    const customControls = document.getElementById("overview-custom-controls");
+    // 總計差額（紅）／餘額（綠）
+    const totalLabelEl = document.getElementById("total-diff-label");
+    const totalNumEl = document.getElementById("total-diff-amount");
+    const totalSubEl = document.getElementById("total-diff-sub");
 
-    if (state.overviewMode === "CUSTOM") {
-      halfControls.classList.add("hidden");
-      customControls.classList.remove("hidden");
+    if (st.totalDiff < 0) {
+      totalLabelEl.textContent = "目前總差額（尚未達標）";
+      totalNumEl.className = "diff-hero-num is-deficit";
+      totalNumEl.textContent = formatDiffSigned(st.totalDiff);
     } else {
-      halfControls.classList.remove("hidden");
-      customControls.classList.add("hidden");
-      document.getElementById("overview-year-select").value = String(state.overviewYear);
-      document.getElementById("overview-half-label").textContent =
-        state.overviewMode === "H1" ? "上半年" : "下半年";
+      totalLabelEl.textContent = st.totalDiff > 0 ? "目前總餘額（超出目標可花用）" : "目前總餘額（剛好達標 ✓）";
+      totalNumEl.className = "diff-hero-num is-surplus";
+      totalNumEl.textContent = formatDiffSigned(st.totalDiff);
+    }
+    totalSubEl.textContent = `目前已存 ${formatNTD(st.totalSaved)} ／ 當下目標 ${formatNTD(st.totalTarget)}`;
+
+    // 現金小卡（餘額綠、差額紅）
+    document.querySelector("#tab-savings .bucket-card:nth-child(1) .bucket-rule").textContent =
+      `月存 ${formatShortWan(st.cashMonthly)}`;
+    const cashDiffEl = document.getElementById("cash-diff-pill");
+    if (st.cashDiff < 0) {
+      cashDiffEl.className = "bucket-diff-num is-deficit";
+      cashDiffEl.textContent = `差額 ${formatDiffSigned(st.cashDiff)}`;
+    } else {
+      cashDiffEl.className = "bucket-diff-num is-surplus";
+      cashDiffEl.textContent = `餘額 ${formatDiffSigned(st.cashDiff)}`;
+    }
+    const cashPct = st.cashTarget > 0 ? Math.max(0, Math.min(100, Math.round((st.cashSaved / st.cashTarget) * 100))) : 0;
+    document.getElementById("cash-progress-bar").style.width = `${cashPct}%`;
+    document.getElementById("cash-saved-val").textContent = formatNTD(st.cashSaved);
+    document.getElementById("cash-target-val").textContent = formatNTD(st.cashTarget);
+
+    // 帳戶小卡（餘額綠、差額紅）
+    document.querySelector("#tab-savings .bucket-card:nth-child(2) .bucket-rule").textContent =
+      `月存 ${formatShortWan(st.bankMonthly)}`;
+    const bankDiffEl = document.getElementById("bank-diff-pill");
+    if (st.bankDiff < 0) {
+      bankDiffEl.className = "bucket-diff-num is-deficit";
+      bankDiffEl.textContent = `差額 ${formatDiffSigned(st.bankDiff)}`;
+    } else {
+      bankDiffEl.className = "bucket-diff-num is-surplus";
+      bankDiffEl.textContent = `餘額 ${formatDiffSigned(st.bankDiff)}`;
+    }
+    const bankPct = st.bankTarget > 0 ? Math.max(0, Math.min(100, Math.round((st.bankSaved / st.bankTarget) * 100))) : 0;
+    document.getElementById("bank-progress-bar").style.width = `${bankPct}%`;
+    document.getElementById("bank-saved-val").textContent = formatNTD(st.bankSaved);
+    document.getElementById("bank-target-val").textContent = formatNTD(st.bankTarget);
+
+    // 隨時存錢明細列表（由新到舊）
+    const countEl = document.getElementById("deposit-records-count");
+    const listEl = document.getElementById("deposit-history-list");
+    countEl.textContent = `共 ${state.data.deposit_log.length} 筆`;
+
+    if (state.data.deposit_log.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">尚無存錢紀錄，點擊上方「＋ 現金存錢」或「＋ 帳戶存錢」隨時記錄</div>`;
+      return;
     }
 
-    const months = getOverviewSixMonths();
-    document.getElementById("overview-range-caption").textContent =
-      `統計區間：${months[0]} ～ ${months[5]}（共 6 個月）`;
-
-    // 最新資產盤點卡片
-    const sortedAssets = [...state.data.asset_snapshot].sort((a, b) =>
-      b.year_month.localeCompare(a.year_month)
+    const sortedLogs = [...state.data.deposit_log].sort((a, b) =>
+      String(b.updated_at || b.date_str).localeCompare(String(a.updated_at || a.date_str))
     );
-    if (sortedAssets.length > 0) {
-      const latest = sortedAssets[0];
-      const total = (Number(latest.cash_total) || 0) + (Number(latest.bank_total) || 0);
-      document.getElementById("latest-asset-total").textContent = formatNTD(total);
-      document.getElementById("latest-asset-cash").textContent = formatNTD(latest.cash_total);
-      document.getElementById("latest-asset-bank").textContent = formatNTD(latest.bank_total);
-      document.getElementById("latest-asset-ym").textContent = `${latest.year_month} 盤點`;
-    } else {
-      document.getElementById("latest-asset-total").textContent = "NT$ 0";
-      document.getElementById("latest-asset-cash").textContent = "NT$ 0";
-      document.getElementById("latest-asset-bank").textContent = "NT$ 0";
-      document.getElementById("latest-asset-ym").textContent = "點此開始盤點";
-    }
 
-    // 半年薪水統計與堆疊長條圖
-    const monthlySalaryMap = {};
-    months.forEach((ym) => {
-      monthlySalaryMap[ym] = { haopin: 0, yuansheng: 0 };
-    });
-
-    state.data.salary_log.forEach((item) => {
-      if (!monthlySalaryMap[item.year_month]) return;
-      const amt = Number(item.amount) || 0;
-      if (item.clinic === "皓品") {
-        monthlySalaryMap[item.year_month].haopin += amt;
-      } else if (item.clinic === "員生") {
-        monthlySalaryMap[item.year_month].yuansheng += amt;
-      }
-    });
-
-    let haopinSum = 0;
-    let yuanshengSum = 0;
-    let activeSalaryMonths = 0;
-
-    months.forEach((ym) => {
-      const m = monthlySalaryMap[ym];
-      haopinSum += m.haopin;
-      yuanshengSum += m.yuansheng;
-      if (m.haopin + m.yuansheng > 0) activeSalaryMonths++;
-    });
-
-    const totalSalary = haopinSum + yuanshengSum;
-    const avgSalary = Math.round(totalSalary / 6);
-
-    document.getElementById("overview-salary-count").textContent = `已登 ${activeSalaryMonths} / 6 個月`;
-    document.getElementById("overview-salary-total").textContent = formatNTD(totalSalary);
-    document.getElementById("overview-salary-avg").textContent = formatNTD(avgSalary);
-    document.getElementById("overview-haopin-total").textContent = formatNTD(haopinSum);
-    document.getElementById("overview-yuansheng-total").textContent = formatNTD(yuanshengSum);
-
-    renderSalaryStackedSvg(months, monthlySalaryMap);
-
-    // 半年存錢達標進度
-    const cashGoalMonthly = Number(state.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal;
-    const bankGoalMonthly = Number(state.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal;
-    const halfCashGoal = cashGoalMonthly * 6;
-    const halfBankGoal = bankGoalMonthly * 6;
-
-    const savingsMap = {};
-    state.data.savings_monthly.forEach((s) => {
-      savingsMap[s.year_month] = {
-        cash: Number(s.cash_saved) || 0,
-        bank: Number(s.bank_saved) || 0
-      };
-    });
-
-    let halfCashSaved = 0;
-    let halfBankSaved = 0;
-    months.forEach((ym) => {
-      if (savingsMap[ym]) {
-        halfCashSaved += savingsMap[ym].cash;
-        halfBankSaved += savingsMap[ym].bank;
-      }
-    });
-
-    const cashPct = halfCashGoal > 0 ? Math.round((halfCashSaved / halfCashGoal) * 100) : 0;
-    const bankPct = halfBankGoal > 0 ? Math.round((halfBankSaved / halfBankGoal) * 100) : 0;
-
-    document.getElementById("overview-cash-pct").textContent = `${cashPct}%`;
-    document.getElementById("overview-cash-bar").style.width = `${Math.min(100, cashPct)}%`;
-    document.getElementById("overview-cash-saved-text").textContent = `已存 ${formatNTD(halfCashSaved)}`;
-    document.getElementById("overview-cash-goal-text").textContent = `半年目標 ${formatNTD(halfCashGoal)}`;
-
-    document.getElementById("overview-bank-pct").textContent = `${bankPct}%`;
-    document.getElementById("overview-bank-bar").style.width = `${Math.min(100, bankPct)}%`;
-    document.getElementById("overview-bank-saved-text").textContent = `已存 ${formatNTD(halfBankSaved)}`;
-    document.getElementById("overview-bank-goal-text").textContent = `半年目標 ${formatNTD(halfBankGoal)}`;
-
-    // 6 個月狀態矩陣（點擊存錢燈號直接跳轉至合併後的 checkup 分頁）
-    document.getElementById("matrix-th-cash").textContent = `現金 ${formatShortWan(cashGoalMonthly)}`;
-    document.getElementById("matrix-th-bank").textContent = `戶頭 ${formatShortWan(bankGoalMonthly)}`;
-
-    const matrixHtml = months
-      .map((ym) => {
-        const sal = monthlySalaryMap[ym];
-        const sav = savingsMap[ym] || { cash: 0, bank: 0 };
-
-        const haopinOk = sal.haopin > 0;
-        const yuanshengOk = sal.yuansheng > 0;
-
-        const cashState =
-          sav.cash >= cashGoalMonthly ? "ok" : sav.cash > 0 ? "partial" : "empty";
-        const bankState =
-          sav.bank >= bankGoalMonthly ? "ok" : sav.bank > 0 ? "partial" : "empty";
-
-        const cashLabel =
-          cashState === "ok" ? "達標" : cashState === "partial" ? formatShortWan(sav.cash) : "未盤";
-        const bankLabel =
-          bankState === "ok" ? "達標" : bankState === "partial" ? formatShortWan(sav.bank) : "未盤";
+    listEl.innerHTML = sortedLogs
+      .map((item) => {
+        const isBank = item.bucket === "bank";
+        const amt = Number(item.amount) || 0;
+        const amtClass = amt >= 0 ? "is-surplus" : "is-deficit";
+        const amtStr = amt >= 0 ? `+${formatNTD(amt)}` : formatNTD(amt);
+        const noteText = item.note ? escapeHtml(item.note) : "存入記錄";
 
         return `
-          <tr class="matrix-row">
-            <td>${ym}</td>
-            <td>
-              <button type="button" class="matrix-cell-btn ${haopinOk ? "state-ok" : "state-empty"}"
-                data-jump-tab="salary" data-jump-ym="${ym}" data-jump-clinic="皓品">
-                <i class="dot ${haopinOk ? "green" : "gray"}"></i>
-                <span>${haopinOk ? formatShortWan(sal.haopin) : "未登"}</span>
-              </button>
-            </td>
-            <td>
-              <button type="button" class="matrix-cell-btn ${yuanshengOk ? "state-ok" : "state-empty"}"
-                data-jump-tab="salary" data-jump-ym="${ym}" data-jump-clinic="員生">
-                <i class="dot ${yuanshengOk ? "green" : "gray"}"></i>
-                <span>${yuanshengOk ? formatShortWan(sal.yuansheng) : "未登"}</span>
-              </button>
-            </td>
-            <td>
-              <button type="button" class="matrix-cell-btn state-${cashState}"
-                data-jump-tab="checkup" data-jump-ym="${ym}">
-                <i class="dot ${cashState === "ok" ? "green" : cashState === "partial" ? "orange" : "gray"}"></i>
-                <span>${cashLabel}</span>
-              </button>
-            </td>
-            <td>
-              <button type="button" class="matrix-cell-btn state-${bankState}"
-                data-jump-tab="checkup" data-jump-ym="${ym}">
-                <i class="dot ${bankState === "ok" ? "green" : bankState === "partial" ? "orange" : "gray"}"></i>
-                <span>${bankLabel}</span>
-              </button>
-            </td>
-          </tr>
+          <button type="button" class="recent-row-btn" data-edit-deposit-id="${escapeHtml(item.id)}">
+            <div>
+              <div style="display:flex;align-items:center;gap:7px;">
+                <span class="deposit-type-tag ${isBank ? "bank" : "cash"}">${isBank ? "帳戶" : "現金"}</span>
+                <strong style="font-size:13.5px;color:#0F172A;">${noteText}</strong>
+              </div>
+              <div style="font-size:11.5px;color:#94A3B8;margin-top:3px;">${escapeHtml(item.date_str || "")}</div>
+            </div>
+            <strong class="${amtClass}" style="font-size:15.5px;font-weight:800;">${amtStr}</strong>
+          </button>
         `;
       })
       .join("");
-
-    document.getElementById("overview-matrix-body").innerHTML = matrixHtml;
-  }
-
-  function renderSalaryStackedSvg(months, monthlySalaryMap) {
-    const container = document.getElementById("salary-stacked-chart");
-    const width = 340;
-    const height = 185;
-    const padTop = 26;
-    const padBottom = 30;
-    const padX = 14;
-    const plotH = height - padTop - padBottom;
-    const colW = (width - padX * 2) / 6;
-
-    const totals = months.map((ym) => monthlySalaryMap[ym].haopin + monthlySalaryMap[ym].yuansheng);
-    const maxVal = Math.max(100000, ...totals);
-
-    const barsSvg = months
-      .map((ym, idx) => {
-        const d = monthlySalaryMap[ym];
-        const total = d.haopin + d.yuansheng;
-        const cx = padX + colW * idx + colW / 2;
-        const barW = 28;
-        const x = cx - barW / 2;
-
-        const hHaopin = total > 0 ? (d.haopin / maxVal) * plotH : 0;
-        const hYuansheng = total > 0 ? (d.yuansheng / maxVal) * plotH : 0;
-
-        const yHaopin = padTop + plotH - hHaopin;
-        const yYuansheng = yHaopin - hYuansheng;
-
-        const shortMonth = `${ym.slice(2, 4)}/${ym.slice(5, 7)}`;
-        const topLabel = total > 0 ? formatShortWan(total) : "";
-
-        return `
-          <g>
-            <rect x="${x}" y="${padTop}" width="${barW}" height="${plotH}" rx="6" fill="#F1F5F9" />
-            ${
-              hHaopin > 0
-                ? `<rect x="${x}" y="${yHaopin.toFixed(1)}" width="${barW}" height="${Math.max(3, hHaopin).toFixed(1)}" rx="4" fill="#0F766E" />`
-                : ""
-            }
-            ${
-              hYuansheng > 0
-                ? `<rect x="${x}" y="${yYuansheng.toFixed(1)}" width="${barW}" height="${Math.max(3, hYuansheng).toFixed(1)}" rx="4" fill="#0284C7" />`
-                : ""
-            }
-            ${
-              topLabel
-                ? `<text x="${cx}" y="${Math.max(13, yYuansheng - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">${topLabel}</text>`
-                : ""
-            }
-            <text x="${cx}" y="${height - 10}" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">${shortMonth}</text>
-          </g>
-        `;
-      })
-      .join("");
-
-    container.innerHTML = `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" height="185" role="img">
-        <line x1="${padX}" y1="${padTop + plotH}" x2="${width - padX}" y2="${padTop + plotH}" stroke="#E2E8F0" stroke-width="1" />
-        ${barsSvg}
-      </svg>
-    `;
   }
 
   // ==================== 畫面渲染：分頁 2 薪水 ====================
@@ -1007,401 +720,198 @@
       .join("");
   }
 
-  // ==================== 畫面渲染：分頁 3 盤點存錢（合併頁） ====================
-  function renderCheckupTargetHeader() {
-    const ym = state.selectedYm;
-    const ctx = computeCheckupContext(ym);
-    const existing = state.data.asset_snapshot.find((r) => r.year_month === ym);
-
-    const statusTag = document.getElementById("checkup-status-tag");
-    const delBtn = document.getElementById("btn-delete-asset");
-    if (existing) {
-      statusTag.className = "status-pill green";
-      statusTag.textContent = "本月已盤點";
-      delBtn.classList.remove("hidden");
-    } else {
-      statusTag.className = "status-pill gray";
-      statusTag.textContent = "尚未儲存";
-      delBtn.classList.add("hidden");
+  // ==================== 畫面渲染：分頁 3 半年總覽 ====================
+  function getOverviewSixMonths() {
+    if (state.overviewMode === "H1") {
+      return [1, 2, 3, 4, 5, 6].map((m) => `${state.overviewYear}-${String(m).padStart(2, "0")}`);
     }
-
-    const eyebrow = document.getElementById("checkup-mode-eyebrow");
-    const title = document.getElementById("checkup-period-title");
-    const firstBox = document.getElementById("first-checkup-box");
-    const targetBox = document.getElementById("target-breakdown-box");
-    const fillCashBtn = document.getElementById("btn-fill-target-cash");
-    const fillBankBtn = document.getElementById("btn-fill-target-bank");
-
-    if (ctx.hasPrev) {
-      firstBox.classList.add("hidden");
-      targetBox.classList.remove("hidden");
-      fillCashBtn.classList.remove("hidden");
-      fillBankBtn.classList.remove("hidden");
-
-      if (ctx.elapsedMonths === 1) {
-        eyebrow.textContent = `距上次盤點（${ctx.prevYm}）相隔 1 個月`;
-        title.textContent = `${ym} 當月應存目標`;
-      } else {
-        eyebrow.textContent = `距上次盤點（${ctx.prevYm}）已過 ${ctx.elapsedMonths} 個月`;
-        title.textContent = `${ctx.elapsedMonths} 個月累計應存目標`;
-      }
-
-      document.getElementById("target-gain-label").textContent =
-        `期間應增加存款（共 ${ctx.elapsedMonths} 個月）`;
-      document.getElementById("target-gain-total").textContent = `+${formatNTD(ctx.requiredTotalGain)}`;
-      document.getElementById("target-grand-level").textContent = formatNTD(ctx.targetGrandLevel);
-
-      document.getElementById("target-cash-gain").textContent = `+${formatShortWan(ctx.requiredCashGain)}`;
-      document.getElementById("target-cash-level").textContent =
-        `應達 ${formatNTD(ctx.targetCashLevel)}（原 ${formatShortWan(ctx.baseCash)}）`;
-
-      document.getElementById("target-bank-gain").textContent = `+${formatShortWan(ctx.requiredBankGain)}`;
-      document.getElementById("target-bank-level").textContent =
-        `應達 ${formatNTD(ctx.targetBankLevel)}（原 ${formatShortWan(ctx.baseBank)}）`;
-    } else {
-      // 首次盤點（無前期基準）
-      firstBox.classList.remove("hidden");
-      eyebrow.textContent = "尚無早於此月的盤點紀錄";
-      title.textContent = `${ym} 首次盤點`;
-
-      document.querySelectorAll("[data-first-mode]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.firstMode === state.firstCheckupMode);
-      });
-
-      const stepper = document.getElementById("first-months-stepper");
-      const baselineNote = document.getElementById("first-baseline-note");
-
-      if (state.firstCheckupMode === "BASELINE") {
-        stepper.classList.add("hidden");
-        baselineNote.classList.remove("hidden");
-        targetBox.classList.add("hidden");
-        fillCashBtn.classList.add("hidden");
-        fillBankBtn.classList.add("hidden");
-      } else {
-        stepper.classList.remove("hidden");
-        baselineNote.classList.add("hidden");
-        targetBox.classList.remove("hidden");
-        fillCashBtn.classList.remove("hidden");
-        fillBankBtn.classList.remove("hidden");
-
-        document.getElementById("first-months-val").textContent = `${ctx.elapsedMonths} 個月`;
-        document.getElementById("target-gain-label").textContent =
-          `本次驗收應存目標（${ctx.elapsedMonths} 個月）`;
-        document.getElementById("target-gain-total").textContent = formatNTD(ctx.requiredTotalGain);
-        document.getElementById("target-grand-level").textContent = formatNTD(ctx.targetGrandLevel);
-
-        document.getElementById("target-cash-gain").textContent = formatShortWan(ctx.requiredCashGain);
-        document.getElementById("target-cash-level").textContent = `應達 ${formatNTD(ctx.targetCashLevel)}`;
-
-        document.getElementById("target-bank-gain").textContent = formatShortWan(ctx.requiredBankGain);
-        document.getElementById("target-bank-level").textContent = `應達 ${formatNTD(ctx.targetBankLevel)}`;
-      }
+    if (state.overviewMode === "H2") {
+      return [7, 8, 9, 10, 11, 12].map((m) => `${state.overviewYear}-${String(m).padStart(2, "0")}`);
     }
+    const startIdx = Math.max(0, Math.min(ALL_YMS.length - 6, ALL_YMS.indexOf(state.customStartYm)));
+    return ALL_YMS.slice(startIdx, startIdx + 6);
   }
 
-  function populateCheckupInputsForSelectedYm() {
-    const existing = state.data.asset_snapshot.find((r) => r.year_month === state.selectedYm);
-    const cashInput = document.getElementById("input-asset-cash");
-    const bankInput = document.getElementById("input-asset-bank");
+  function renderOverviewTab() {
+    // 1. 頂部當下存錢目標紅綠摘要
+    const st = computeCurrentGoalStatus();
+    document.getElementById("ov-date-eyebrow").textContent =
+      `自 2026.07 起至 ${st.dotYm}（共 ${st.monthsCount} 個月）`;
 
-    if (existing) {
-      setMoneyInputValue(cashInput, existing.cash_total);
-      setMoneyInputValue(bankInput, existing.bank_total);
+    const netBadge = document.getElementById("ov-net-badge");
+    if (st.totalDiff < 0) {
+      netBadge.className = "diff-inline-badge is-deficit";
+      netBadge.textContent = `差額 ${formatDiffSigned(st.totalDiff)}`;
     } else {
-      cashInput.value = "";
-      bankInput.value = "";
+      netBadge.className = "diff-inline-badge is-surplus";
+      netBadge.textContent = `餘額 ${formatDiffSigned(st.totalDiff)}`;
     }
-  }
 
-  /**
-   * 即時計算「目前還短缺多少」與「我還能花多少錢」
-   */
-  function updateCheckupLiveVerdict() {
-    const ym = state.selectedYm;
-    const ctx = computeCheckupContext(ym);
+    document.getElementById("ov-cash-summary").textContent =
+      `${formatNTD(st.cashSaved)} / 目標 ${formatShortWan(st.cashTarget)}`;
+    const ovCashDiff = document.getElementById("ov-cash-diff");
+    ovCashDiff.className = `mini-diff-text ${st.cashDiff < 0 ? "is-deficit" : "is-surplus"}`;
+    ovCashDiff.textContent = `${st.cashDiff < 0 ? "差額" : "餘額"} ${formatDiffSigned(st.cashDiff)}`;
 
-    const rawCash = parseMoneyInput(document.getElementById("input-asset-cash").value);
-    const rawBank = parseMoneyInput(document.getElementById("input-asset-bank").value);
-    const hasInput = rawCash !== null || rawBank !== null;
+    document.getElementById("ov-bank-summary").textContent =
+      `${formatNTD(st.bankSaved)} / 目標 ${formatShortWan(st.bankTarget)}`;
+    const ovBankDiff = document.getElementById("ov-bank-diff");
+    ovBankDiff.className = `mini-diff-text ${st.bankDiff < 0 ? "is-deficit" : "is-surplus"}`;
+    ovBankDiff.textContent = `${st.bankDiff < 0 ? "差額" : "餘額"} ${formatDiffSigned(st.bankDiff)}`;
 
-    const nowCash = rawCash || 0;
-    const nowBank = rawBank || 0;
-    const nowTotal = nowCash + nowBank;
+    // 2. 半年薪水區間控制
+    document.querySelectorAll("[data-range-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.rangeMode === state.overviewMode);
+    });
 
-    document.getElementById("live-now-total").textContent = formatNTD(nowTotal);
+    const halfControls = document.getElementById("overview-half-controls");
+    const customControls = document.getElementById("overview-custom-controls");
 
-    const shortfallCard = document.getElementById("shortfall-card");
-    const spendableCard = document.getElementById("spendable-card");
-    const shortfallValEl = document.getElementById("verdict-shortfall");
-    const shortfallSubEl = document.getElementById("verdict-shortfall-sub");
-    const spendableValEl = document.getElementById("verdict-spendable");
-    const spendableSubEl = document.getElementById("verdict-spendable-sub");
-    const cashGapEl = document.getElementById("live-cash-gap-text");
-    const bankGapEl = document.getElementById("live-bank-gap-text");
-    const tipEl = document.getElementById("rebalance-tip");
+    if (state.overviewMode === "CUSTOM") {
+      halfControls.classList.add("hidden");
+      customControls.classList.remove("hidden");
+    } else {
+      halfControls.classList.remove("hidden");
+      customControls.classList.add("hidden");
+      document.getElementById("overview-year-select").value = String(state.overviewYear);
+      document.getElementById("overview-half-label").textContent =
+        state.overviewMode === "H1" ? "上半年" : "下半年";
+    }
 
-    shortfallCard.className = "verdict-box";
-    spendableCard.className = "verdict-box";
-    tipEl.classList.add("hidden");
+    const months = getOverviewSixMonths();
+    document.getElementById("overview-range-caption").textContent =
+      `薪水統計區間：${months[0]} ～ ${months[5]}（共 6 個月）`;
 
-    // 情境：設為初始老本起點模式
-    if (ctx.isBaselineOnly) {
-      const monthSalary = state.data.salary_log
-        .filter((r) => r.year_month === ym)
-        .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const monthlySalaryMap = {};
+    months.forEach((ym) => {
+      monthlySalaryMap[ym] = { haopin: 0, yuansheng: 0 };
+    });
 
-      shortfallCard.classList.add("shortfall-clear");
-      shortfallValEl.textContent = "NT$ 0";
-      shortfallSubEl.textContent = "作為未來跨月計算起點";
-
-      if (monthSalary > 0) {
-        const leftFromSalary = monthSalary - ctx.requiredTotalGain;
-        if (leftFromSalary >= 0) {
-          spendableCard.classList.add("spendable-ok");
-          spendableValEl.textContent = formatNTD(leftFromSalary);
-          spendableSubEl.textContent = `本月薪水扣應存 ${formatShortWan(ctx.requiredTotalGain)}`;
-        } else {
-          spendableCard.classList.add("spendable-zero");
-          spendableValEl.textContent = "NT$ 0";
-          spendableSubEl.textContent = `本月薪水低於月目標 ${formatShortWan(Math.abs(leftFromSalary))}`;
-        }
-      } else {
-        spendableCard.classList.add("spendable-zero");
-        spendableValEl.textContent = "下期起算";
-        spendableSubEl.textContent = "儲存起點後下次盤點自動算";
+    state.data.salary_log.forEach((item) => {
+      if (!monthlySalaryMap[item.year_month]) return;
+      const amt = Number(item.amount) || 0;
+      if (item.clinic === "皓品") {
+        monthlySalaryMap[item.year_month].haopin += amt;
+      } else if (item.clinic === "員生") {
+        monthlySalaryMap[item.year_month].yuansheng += amt;
       }
+    });
 
-      cashGapEl.textContent = hasInput ? `起點現金 ${formatNTD(nowCash)}` : "等待輸入目前現金";
-      bankGapEl.textContent = hasInput ? `起點戶頭 ${formatNTD(nowBank)}` : "等待輸入目前戶頭";
-      return;
-    }
+    let haopinSum = 0;
+    let yuanshengSum = 0;
+    let activeSalaryMonths = 0;
 
-    // 尚未輸入任何數字時的預覽狀態
-    if (!hasInput) {
-      shortfallCard.classList.add("neutral");
-      shortfallValEl.textContent = formatNTD(ctx.requiredTotalGain);
-      shortfallSubEl.textContent = `本期應存總目標（輸入後自動扣抵）`;
+    months.forEach((ym) => {
+      const m = monthlySalaryMap[ym];
+      haopinSum += m.haopin;
+      yuanshengSum += m.yuansheng;
+      if (m.haopin + m.yuansheng > 0) activeSalaryMonths++;
+    });
 
-      spendableCard.classList.add("neutral");
-      spendableValEl.textContent = "NT$ 0";
-      spendableSubEl.textContent = `超出應達水位 ${formatShortWan(ctx.targetGrandLevel)} 即為可花`;
+    const totalSalary = haopinSum + yuanshengSum;
+    const avgSalary = Math.round(totalSalary / 6);
 
-      cashGapEl.textContent = `應達 ${formatNTD(ctx.targetCashLevel)}`;
-      bankGapEl.textContent = `應達 ${formatNTD(ctx.targetBankLevel)}`;
-      return;
-    }
+    document.getElementById("overview-salary-count").textContent = `已登 ${activeSalaryMonths} / 6 個月`;
+    document.getElementById("overview-salary-total").textContent = formatNTD(totalSalary);
+    document.getElementById("overview-salary-avg").textContent = formatNTD(avgSalary);
+    document.getElementById("overview-haopin-total").textContent = formatNTD(haopinSum);
+    document.getElementById("overview-yuansheng-total").textContent = formatNTD(yuanshengSum);
 
-    // 已輸入目前現金或戶頭：即時計算缺口與可花金額
-    const netDiff = nowTotal - ctx.targetGrandLevel;
-    const cashDiff = nowCash - ctx.targetCashLevel;
-    const bankDiff = nowBank - ctx.targetBankLevel;
+    renderSalaryStackedSvg(months, monthlySalaryMap);
 
-    if (netDiff < 0) {
-      const shortAmt = Math.abs(netDiff);
-      shortfallCard.classList.add("shortfall-alert");
-      shortfallValEl.textContent = formatNTD(shortAmt);
-      shortfallSubEl.textContent = `距離 ${ctx.elapsedMonths} 個月目標還差這麼多`;
+    const matrixHtml = months
+      .map((ym) => {
+        const sal = monthlySalaryMap[ym];
+        const haopinOk = sal.haopin > 0;
+        const yuanshengOk = sal.yuansheng > 0;
+        const mSum = sal.haopin + sal.yuansheng;
 
-      spendableCard.classList.add("spendable-zero");
-      spendableValEl.textContent = "NT$ 0";
-      spendableSubEl.textContent = "先補齊左側短缺金額再花用";
-    } else {
-      shortfallCard.classList.add("shortfall-clear");
-      shortfallValEl.textContent = "NT$ 0";
-      shortfallSubEl.textContent = `已存滿這 ${ctx.elapsedMonths} 個月目標 ✓`;
-
-      if (netDiff > 0) {
-        spendableCard.classList.add("spendable-ok");
-        spendableValEl.textContent = formatNTD(netDiff);
-        spendableSubEl.textContent = "扣掉應存後，可安心自由花用！";
-      } else {
-        spendableCard.classList.add("spendable-zero");
-        spendableValEl.textContent = "NT$ 0";
-        spendableSubEl.textContent = "剛剛好壓線達標，別再多花囉";
-      }
-    }
-
-    // 分項顯示現金與戶頭各自差距
-    if (cashDiff >= 0) {
-      cashGapEl.innerHTML = `<span style="color:#047857;">達標 ✓（多出 ${formatNTD(cashDiff)}）</span>`;
-    } else {
-      cashGapEl.innerHTML = `<span style="color:#DC2626;">還短缺 ${formatNTD(Math.abs(cashDiff))}</span>`;
-    }
-
-    if (bankDiff >= 0) {
-      bankGapEl.innerHTML = `<span style="color:#047857;">達標 ✓（多出 ${formatNTD(bankDiff)}）</span>`;
-    } else {
-      bankGapEl.innerHTML = `<span style="color:#DC2626;">還短缺 ${formatNTD(Math.abs(bankDiff))}</span>`;
-    }
-
-    // 智慧跨桶調度建議
-    if (netDiff >= 0 && cashDiff < 0 && bankDiff > 0) {
-      tipEl.textContent = `💡 你的總資產其實已經達標！只要從戶頭提領 ${formatNTD(Math.abs(cashDiff))} 放進現金，兩邊就全數達標，還剩 ${formatNTD(netDiff)} 可以花！`;
-      tipEl.classList.remove("hidden");
-    } else if (netDiff >= 0 && bankDiff < 0 && cashDiff > 0) {
-      tipEl.textContent = `💡 你的總資產其實已經達標！只要將手邊現金 ${formatNTD(Math.abs(bankDiff))} 存入戶頭，兩邊就全數達標，還剩 ${formatNTD(netDiff)} 可以花！`;
-      tipEl.classList.remove("hidden");
-    } else if (netDiff < 0 && (cashDiff > 0 || bankDiff > 0)) {
-      const surplusSide = cashDiff > 0 ? `現金多出的 ${formatNTD(cashDiff)}` : `戶頭多出的 ${formatNTD(bankDiff)}`;
-      tipEl.textContent = `💡 已自動將${surplusSide}拿來折抵缺口，整體淨短缺為 ${formatNTD(Math.abs(netDiff))}。`;
-      tipEl.classList.remove("hidden");
-    }
-  }
-
-  function renderCheckupTab() {
-    renderCheckupTargetHeader();
-    populateCheckupInputsForSelectedYm();
-    updateCheckupLiveVerdict();
-    renderAssetLineChartSvg();
-    renderCheckupHistoryList();
-  }
-
-  function renderCheckupHistoryList() {
-    const listEl = document.getElementById("asset-history-list");
-    if (state.data.asset_snapshot.length === 0) {
-      listEl.innerHTML = `<div class="empty-state">尚無歷史盤點紀錄，輸入目前現金與戶頭即可開始追蹤</div>`;
-      return;
-    }
-
-    const cashGoal = Number(state.data.settings.cash_goal) || DEFAULT_SETTINGS.cash_goal;
-    const bankGoal = Number(state.data.settings.bank_goal) || DEFAULT_SETTINGS.bank_goal;
-    const monthlyCombinedGoal = cashGoal + bankGoal;
-
-    const sortedDesc = [...state.data.asset_snapshot].sort((a, b) =>
-      b.year_month.localeCompare(a.year_month)
-    );
-
-    listEl.innerHTML = sortedDesc
-      .map((item, idx) => {
-        const total = (Number(item.cash_total) || 0) + (Number(item.bank_total) || 0);
-        const older = sortedDesc[idx + 1];
-
-        let periodTag = "初始基準盤點";
-        let statusHtml = "";
-
-        if (older) {
-          const mSpan = monthsBetween(older.year_month, item.year_month);
-          const olderTotal = (Number(older.cash_total) || 0) + (Number(older.bank_total) || 0);
-          const actualGain = total - olderTotal;
-          const reqGain = monthlyCombinedGoal * mSpan;
-          const net = actualGain - reqGain;
-
-          periodTag = mSpan === 1 ? "隔 1 個月" : `隔 ${mSpan} 個月合併`;
-          if (net >= 0) {
-            statusHtml = `<span style="font-size:11.5px;font-weight:700;color:#047857;">達標（多出 ${formatShortWan(net)}）</span>`;
-          } else {
-            statusHtml = `<span style="font-size:11.5px;font-weight:700;color:#DC2626;">短缺 ${formatShortWan(Math.abs(net))}</span>`;
-          }
-        } else if (state.firstCheckupMode === "VERIFY") {
-          const reqGain = monthlyCombinedGoal * state.firstVerifyMonths;
-          const net = total - reqGain;
-          periodTag = `首筆驗收（${state.firstVerifyMonths}個月）`;
-          statusHtml =
-            net >= 0
-              ? `<span style="font-size:11.5px;font-weight:700;color:#047857;">達標（多出 ${formatShortWan(net)}）</span>`
-              : `<span style="font-size:11.5px;font-weight:700;color:#DC2626;">短缺 ${formatShortWan(Math.abs(net))}</span>`;
-        }
-
-        const isCurrent = item.year_month === state.selectedYm;
         return `
-          <button type="button" class="recent-row-btn ${isCurrent ? "is-current" : ""}" data-select-ym="${item.year_month}">
-            <div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <strong style="font-size:14.5px;color:#0F172A;">${item.year_month}</strong>
-                <span style="font-size:11px;padding:2px 7px;border-radius:99px;background:#E2E8F0;color:#475569;font-weight:600;">${periodTag}</span>
-              </div>
-              <div style="font-size:11.5px;color:#64748B;margin-top:3px;">
-                現金 ${formatShortWan(item.cash_total)} ＋ 戶頭 ${formatShortWan(item.bank_total)}
-              </div>
-            </div>
-            <div style="text-align:right;">
-              <strong style="display:block;font-size:15px;color:#0F766E;">${formatNTD(total)}</strong>
-              ${statusHtml}
-            </div>
-          </button>
+          <tr class="matrix-row">
+            <td>${ym}</td>
+            <td>
+              <button type="button" class="matrix-cell-btn ${haopinOk ? "state-ok" : "state-empty"}"
+                data-jump-tab="salary" data-jump-ym="${ym}" data-jump-clinic="皓品">
+                <i class="dot ${haopinOk ? "green" : "gray"}"></i>
+                <span>${haopinOk ? formatShortWan(sal.haopin) : "未登"}</span>
+              </button>
+            </td>
+            <td>
+              <button type="button" class="matrix-cell-btn ${yuanshengOk ? "state-ok" : "state-empty"}"
+                data-jump-tab="salary" data-jump-ym="${ym}" data-jump-clinic="員生">
+                <i class="dot ${yuanshengOk ? "green" : "gray"}"></i>
+                <span>${yuanshengOk ? formatShortWan(sal.yuansheng) : "未登"}</span>
+              </button>
+            </td>
+            <td style="font-weight:700;color:${mSum > 0 ? "#0F766E" : "#94A3B8"};">
+              ${mSum > 0 ? formatNTD(mSum) : "—"}
+            </td>
+          </tr>
         `;
       })
       .join("");
+
+    document.getElementById("overview-matrix-body").innerHTML = matrixHtml;
   }
 
-  function renderAssetLineChartSvg() {
-    const container = document.getElementById("asset-line-chart");
-    const sortedAsc = [...state.data.asset_snapshot]
-      .sort((a, b) => a.year_month.localeCompare(b.year_month))
-      .slice(-12);
-
-    if (sortedAsc.length === 0) {
-      container.innerHTML = `<div class="empty-state">完成首次盤點後將自動繪製資產成長折線圖</div>`;
-      return;
-    }
-
+  function renderSalaryStackedSvg(months, monthlySalaryMap) {
+    const container = document.getElementById("salary-stacked-chart");
     const width = 340;
-    const height = 175;
-    const padX = 28;
+    const height = 185;
     const padTop = 26;
     const padBottom = 30;
-    const plotW = width - padX * 2;
+    const padX = 14;
     const plotH = height - padTop - padBottom;
+    const colW = (width - padX * 2) / 6;
 
-    const totals = sortedAsc.map((r) => (Number(r.cash_total) || 0) + (Number(r.bank_total) || 0));
-    const minVal = Math.min(...totals);
-    const maxVal = Math.max(...totals);
-    const span = maxVal - minVal || Math.max(1, maxVal * 0.2);
+    const totals = months.map((ym) => monthlySalaryMap[ym].haopin + monthlySalaryMap[ym].yuansheng);
+    const maxVal = Math.max(100000, ...totals);
 
-    const points = sortedAsc.map((r, i) => {
-      const total = totals[i];
-      const x =
-        sortedAsc.length === 1
-          ? width / 2
-          : padX + (i / (sortedAsc.length - 1)) * plotW;
-      const y =
-        maxVal === minVal
-          ? padTop + plotH / 2
-          : padTop + plotH - ((total - minVal) / span) * plotH;
-      return { x, y, ym: r.year_month, total };
-    });
+    const barsSvg = months
+      .map((ym, idx) => {
+        const d = monthlySalaryMap[ym];
+        const total = d.haopin + d.yuansheng;
+        const cx = padX + colW * idx + colW / 2;
+        const barW = 28;
+        const x = cx - barW / 2;
 
-    const polylinePoints = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-    const areaPoints =
-      points.length > 1
-        ? `${points[0].x.toFixed(1)},${padTop + plotH} ${polylinePoints} ${points[points.length - 1].x.toFixed(1)},${padTop + plotH}`
-        : "";
+        const hHaopin = total > 0 ? (d.haopin / maxVal) * plotH : 0;
+        const hYuansheng = total > 0 ? (d.yuansheng / maxVal) * plotH : 0;
 
-    const dotsSvg = points
-      .map((p, idx) => {
-        const showLabel =
-          points.length <= 6 || idx === 0 || idx === points.length - 1 || idx % 2 === 0;
-        const shortYm = `${p.ym.slice(2, 4)}/${p.ym.slice(5, 7)}`;
+        const yHaopin = padTop + plotH - hHaopin;
+        const yYuansheng = yHaopin - hYuansheng;
+
+        const shortMonth = `${ym.slice(2, 4)}/${ym.slice(5, 7)}`;
+        const topLabel = total > 0 ? formatShortWan(total) : "";
+
         return `
           <g>
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="#0F766E" stroke-width="2.5" />
+            <rect x="${x}" y="${padTop}" width="${barW}" height="${plotH}" rx="6" fill="#F1F5F9" />
             ${
-              showLabel
-                ? `<text x="${p.x.toFixed(1)}" y="${Math.max(13, p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#0F766E">${formatShortWan(p.total)}</text>
-                   <text x="${p.x.toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="10" fill="#64748B">${shortYm}</text>`
+              hHaopin > 0
+                ? `<rect x="${x}" y="${yHaopin.toFixed(1)}" width="${barW}" height="${Math.max(3, hHaopin).toFixed(1)}" rx="4" fill="#0F766E" />`
                 : ""
             }
+            ${
+              hYuansheng > 0
+                ? `<rect x="${x}" y="${yYuansheng.toFixed(1)}" width="${barW}" height="${Math.max(3, hYuansheng).toFixed(1)}" rx="4" fill="#0284C7" />`
+                : ""
+            }
+            ${
+              topLabel
+                ? `<text x="${cx}" y="${Math.max(13, yYuansheng - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">${topLabel}</text>`
+                : ""
+            }
+            <text x="${cx}" y="${height - 10}" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">${shortMonth}</text>
           </g>
         `;
       })
       .join("");
 
     container.innerHTML = `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" height="175" role="img">
-        <defs>
-          <linearGradient id="assetAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.26" />
-            <stop offset="100%" stop-color="#14B8A6" stop-opacity="0.0" />
-          </linearGradient>
-        </defs>
+      <svg viewBox="0 0 ${width} ${height}" width="100%" height="185" role="img">
         <line x1="${padX}" y1="${padTop + plotH}" x2="${width - padX}" y2="${padTop + plotH}" stroke="#E2E8F0" stroke-width="1" />
-        ${areaPoints ? `<polygon points="${areaPoints}" fill="url(#assetAreaGrad)" />` : ""}
-        ${
-          points.length > 1
-            ? `<polyline fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polylinePoints}" />`
-            : ""
-        }
-        ${dotsSvg}
+        ${barsSvg}
       </svg>
     `;
   }
@@ -1410,9 +920,9 @@
   function renderAll() {
     renderHeaderSyncStatus();
     renderSharedYmBar();
-    renderOverviewTab();
+    renderSavingsTab();
     renderSalaryTab();
-    renderCheckupTab();
+    renderOverviewTab();
   }
 
   function switchTab(tabName, targetYm = null, targetClinic = null) {
@@ -1443,7 +953,6 @@
     state.selectedYm = newYm;
     renderSharedYmBar();
     if (state.activeTab === "salary") renderSalaryTab();
-    if (state.activeTab === "checkup") renderCheckupTab();
   }
 
   // ==================== 通用對話框控制 ====================
@@ -1484,6 +993,230 @@
 
   function closeCustomDialog() {
     document.getElementById("modal-dialog").classList.add("hidden");
+  }
+
+  // ==================== 業務邏輯：隨時記錄存錢（現金／帳戶） ====================
+  function openDepositModal(bucket) {
+    state.activeDepositBucket = bucket === "bank" ? "bank" : "cash";
+    const isBank = state.activeDepositBucket === "bank";
+    const st = computeCurrentGoalStatus();
+
+    document.getElementById("deposit-modal-title").textContent = isBank
+      ? "記錄帳戶存錢"
+      : "記錄現金存錢";
+    document.getElementById("btn-submit-deposit").textContent = isBank
+      ? "確認存入帳戶"
+      : "確認存入現金";
+
+    const amountInput = document.getElementById("input-deposit-amount");
+    const noteInput = document.getElementById("input-deposit-note");
+    amountInput.value = "";
+    noteInput.value = "";
+
+    // 建立常用快捷金額膠囊
+    const monthlyAmt = isBank ? st.bankMonthly : st.cashMonthly;
+    const currentDiff = isBank ? st.bankDiff : st.cashDiff;
+    const chips = [
+      { label: `+${formatShortWan(monthlyAmt)}（1個月目標）`, val: monthlyAmt }
+    ];
+
+    if (currentDiff < 0 && Math.abs(currentDiff) !== monthlyAmt) {
+      chips.push({
+        label: `補齊差額 +${formatNTD(Math.abs(currentDiff))}`,
+        val: Math.abs(currentDiff)
+      });
+    }
+
+    const presets = isBank ? [20000, 10000, 5000] : [50000, 20000, 10000];
+    presets.forEach((v) => {
+      if (v !== monthlyAmt) chips.push({ label: `+${formatShortWan(v)}`, val: v });
+    });
+
+    const chipsContainer = document.getElementById("deposit-quick-chips");
+    chipsContainer.innerHTML = chips
+      .map(
+        (c) =>
+          `<button type="button" class="quick-chip-btn" data-fill-amt="${c.val}">${escapeHtml(c.label)}</button>`
+      )
+      .join("");
+
+    document.getElementById("modal-deposit").classList.remove("hidden");
+    setTimeout(() => amountInput.focus(), 80);
+  }
+
+  function closeDepositModal() {
+    document.getElementById("modal-deposit").classList.add("hidden");
+  }
+
+  function upsertDepositLocal(id, dateStr, bucket, amount, note) {
+    const idx = state.data.deposit_log.findIndex((r) => r.id === id);
+    const entry = {
+      id,
+      date_str: dateStr,
+      bucket,
+      amount,
+      note,
+      updated_at: nowIso()
+    };
+    if (idx >= 0) {
+      state.data.deposit_log[idx] = entry;
+    } else {
+      state.data.deposit_log.push(entry);
+    }
+
+    enqueueOperation({
+      action: "upsert_deposit",
+      id,
+      date_str: dateStr,
+      bucket,
+      amount,
+      note
+    });
+  }
+
+  function deleteDepositLocal(id) {
+    state.data.deposit_log = state.data.deposit_log.filter((r) => r.id !== id);
+    enqueueOperation({
+      action: "delete_deposit",
+      id
+    });
+  }
+
+  function handleDepositSubmit(e) {
+    e.preventDefault();
+    const amt = parseMoneyInput(document.getElementById("input-deposit-amount").value);
+    if (!amt || amt <= 0) {
+      showToast("請輸入大於 0 的存入金額");
+      return;
+    }
+    const note = document.getElementById("input-deposit-note").value.trim();
+    const nowParts = getTaipeiNowParts();
+    const bucket = state.activeDepositBucket;
+
+    upsertDepositLocal(genId("dep"), nowParts.dateTimeStr, bucket, amt, note);
+    closeDepositModal();
+    renderAll();
+    showToast(`已記錄${bucket === "bank" ? "帳戶" : "現金"}存入 ${formatNTD(amt)}`);
+  }
+
+  function openEditDepositModal(id) {
+    const item = state.data.deposit_log.find((r) => r.id === id);
+    if (!item) return;
+    const isBank = item.bucket === "bank";
+    const isNegative = Number(item.amount) < 0;
+
+    openCustomDialog({
+      title: `編輯${isBank ? "帳戶" : "現金"}紀錄`,
+      message: isNegative
+        ? `時間：${item.date_str}（此筆為負向校準紀錄，若不再需要可直接刪除）`
+        : `時間：${item.date_str}，可修改金額、備註或刪除此筆紀錄：`,
+      extraHtml: isNegative
+        ? ""
+        : `
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <input
+              id="dialog-dep-amount"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              class="money-input"
+              value="NT$ ${Math.abs(Number(item.amount)).toLocaleString("en-US")}"
+            />
+            <input
+              id="dialog-dep-note"
+              type="text"
+              class="text-input"
+              placeholder="備註（選填）"
+              value="${escapeHtml(item.note || "")}"
+            />
+          </div>
+        `,
+      buttons: [
+        ...(isNegative
+          ? []
+          : [
+              {
+                label: "儲存修改",
+                variant: "primary",
+                onClick: () => {
+                  const newAmt = parseMoneyInput(document.getElementById("dialog-dep-amount").value);
+                  if (!newAmt || newAmt <= 0) {
+                    showToast("金額須大於 0");
+                    return false;
+                  }
+                  const newNote = document.getElementById("dialog-dep-note").value.trim();
+                  upsertDepositLocal(item.id, item.date_str, item.bucket, newAmt, newNote);
+                  renderAll();
+                  showToast("已更新存錢紀錄");
+                }
+              }
+            ]),
+        {
+          label: "刪除此筆紀錄",
+          variant: "danger",
+          onClick: () => {
+            deleteDepositLocal(item.id);
+            renderAll();
+            showToast("已刪除該筆存錢紀錄");
+          }
+        },
+        {
+          label: "取消",
+          variant: "cancel"
+        }
+      ]
+    });
+
+    if (!isNegative) {
+      bindMoneyInput(document.getElementById("dialog-dep-amount"));
+    }
+  }
+
+  // ==================== 直接校準目前總額 ====================
+  function openCalibrateModal() {
+    const st = computeCurrentGoalStatus();
+    setMoneyInputValue(document.getElementById("input-cal-cash"), Math.max(0, st.cashSaved));
+    setMoneyInputValue(document.getElementById("input-cal-bank"), Math.max(0, st.bankSaved));
+    document.getElementById("modal-calibrate").classList.remove("hidden");
+  }
+
+  function closeCalibrateModal() {
+    document.getElementById("modal-calibrate").classList.add("hidden");
+  }
+
+  function handleCalibrateSubmit(e) {
+    e.preventDefault();
+    const targetCash = parseMoneyInput(document.getElementById("input-cal-cash").value);
+    const targetBank = parseMoneyInput(document.getElementById("input-cal-bank").value);
+
+    if (targetCash === null && targetBank === null) {
+      showToast("請輸入目前累積現金或帳戶總額");
+      return;
+    }
+
+    const st = computeCurrentGoalStatus();
+    const nowParts = getTaipeiNowParts();
+    let changed = false;
+
+    if (targetCash !== null) {
+      const deltaCash = targetCash - st.cashSaved;
+      if (deltaCash !== 0) {
+        upsertDepositLocal(genId("cal"), nowParts.dateTimeStr, "cash", deltaCash, "總額盤點校準");
+        changed = true;
+      }
+    }
+
+    if (targetBank !== null) {
+      const deltaBank = targetBank - st.bankSaved;
+      if (deltaBank !== 0) {
+        upsertDepositLocal(genId("cal"), nowParts.dateTimeStr, "bank", deltaBank, "總額盤點校準");
+        changed = true;
+      }
+    }
+
+    closeCalibrateModal();
+    renderAll();
+    showToast(changed ? "已校準對齊目前存款總額" : "金額無變動");
   }
 
   // ==================== 業務邏輯：薪水新增／覆蓋／修改／刪除 ====================
@@ -1535,7 +1268,7 @@
     );
 
     if (duplicates.length === 0) {
-      upsertSalaryLocal(genId(), ym, clinic, amount);
+      upsertSalaryLocal(genId("sal"), ym, clinic, amount);
       inputEl.value = "";
       renderAll();
       showToast(`已儲存 ${ym} ${clinic} 薪水`);
@@ -1565,7 +1298,7 @@
           label: "另新增一筆紀錄",
           variant: "secondary",
           onClick: () => {
-            upsertSalaryLocal(genId(), ym, clinic, amount);
+            upsertSalaryLocal(genId("sal"), ym, clinic, amount);
             inputEl.value = "";
             renderAll();
             showToast(`已另新增一筆 ${ym} ${clinic} 薪水`);
@@ -1630,85 +1363,6 @@
     bindMoneyInput(document.getElementById("dialog-salary-input"));
   }
 
-  // ==================== 業務邏輯：合併盤點儲存與刪除 ====================
-  function handleCheckupFormSubmit(e) {
-    e.preventDefault();
-    const cashVal = parseMoneyInput(document.getElementById("input-asset-cash").value);
-    const bankVal = parseMoneyInput(document.getElementById("input-asset-bank").value);
-
-    if (cashVal === null && bankVal === null) {
-      showToast("請輸入目前手邊現金或銀行戶頭金額");
-      return;
-    }
-
-    const cashTotal = cashVal || 0;
-    const bankTotal = bankVal || 0;
-    const total = cashTotal + bankTotal;
-    const ym = state.selectedYm;
-
-    const idx = state.data.asset_snapshot.findIndex((r) => r.year_month === ym);
-    const snapshot = {
-      year_month: ym,
-      cash_total: cashTotal,
-      bank_total: bankTotal,
-      total,
-      updated_at: nowIso()
-    };
-
-    if (idx >= 0) {
-      state.data.asset_snapshot[idx] = snapshot;
-    } else {
-      state.data.asset_snapshot.push(snapshot);
-    }
-
-    // 自動依據歷次盤點換算期間各月份的存錢進度
-    const savingsOps = syncSavingsFromAssetSnapshots();
-
-    enqueueOperations([
-      {
-        action: "upsert_asset",
-        year_month: ym,
-        cash_total: cashTotal,
-        bank_total: bankTotal
-      },
-      ...savingsOps
-    ]);
-
-    renderAll();
-    showToast(`已儲存 ${ym} 盤點並自動更新存錢進度！`);
-  }
-
-  function handleDeleteAssetMonth() {
-    const ym = state.selectedYm;
-    openCustomDialog({
-      title: `刪除 ${ym} 盤點紀錄？`,
-      message: "刪除後系統會自動重新計算相鄰月份的跨月存錢區間。",
-      buttons: [
-        {
-          label: "確定刪除",
-          variant: "danger",
-          onClick: () => {
-            state.data.asset_snapshot = state.data.asset_snapshot.filter((r) => r.year_month !== ym);
-            const savingsOps = syncSavingsFromAssetSnapshots();
-            enqueueOperations([
-              {
-                action: "delete_asset",
-                year_month: ym
-              },
-              ...savingsOps
-            ]);
-            renderAll();
-            showToast(`已刪除 ${ym} 盤點紀錄`);
-          }
-        },
-        {
-          label: "取消",
-          variant: "cancel"
-        }
-      ]
-    });
-  }
-
   // ==================== 設定抽屜控制 ====================
   function openSettingsModal() {
     document.getElementById("input-gas-url").value = state.config.gasUrl;
@@ -1744,25 +1398,16 @@
 
     state.data.settings.cash_goal = cashGoal;
     state.data.settings.bank_goal = bankGoal;
+    saveCacheToLocalStorage();
 
-    const ops = [];
     if (goalsChanged) {
-      ops.push({
+      enqueueOperation({
         action: "update_settings",
         settings: {
           cash_goal: cashGoal,
           bank_goal: bankGoal
         }
       });
-      if (state.data.asset_snapshot.length > 0) {
-        ops.push(...syncSavingsFromAssetSnapshots());
-      }
-    }
-
-    if (ops.length > 0) {
-      enqueueOperations(ops);
-    } else {
-      saveCacheToLocalStorage();
     }
 
     closeSettingsModal();
@@ -1792,12 +1437,12 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `財務半年盤整備份_${getTaipeiCurrentYm()}.json`;
+    a.download = `財務半年盤整備份_${getTaipeiNowParts().ym}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  // ==================== iOS Safari 專屬動態 PNG App Icon 產生器 ====================
+  // ==================== iOS Safari 專屬動態 PNG App Icon ====================
   function setupIosPngTouchIcon() {
     const img = new Image();
     img.onload = () => {
@@ -1817,17 +1462,44 @@
 
   // ==================== 事件綁定 ====================
   function bindEvents() {
-    // 底部 3 分頁切換
     document.querySelectorAll(".tab-item").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    // 總覽大卡片點擊直達當月盤點
-    document.getElementById("hero-go-checkup").addEventListener("click", () => {
-      switchTab("checkup", getTaipeiCurrentYm());
+    document.getElementById("overview-go-savings").addEventListener("click", () => {
+      switchTab("savings");
     });
 
-    // 頂部重新同步與設定
+    // 隨時存錢雙按鈕與 Modal
+    document.getElementById("btn-deposit-cash").addEventListener("click", () => openDepositModal("cash"));
+    document.getElementById("btn-deposit-bank").addEventListener("click", () => openDepositModal("bank"));
+    document.getElementById("btn-close-deposit").addEventListener("click", closeDepositModal);
+    document.getElementById("modal-deposit").addEventListener("click", (e) => {
+      if (e.target.id === "modal-deposit") closeDepositModal();
+    });
+    document.getElementById("deposit-quick-chips").addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-fill-amt]");
+      if (!chip) return;
+      setMoneyInputValue(document.getElementById("input-deposit-amount"), Number(chip.dataset.fillAmt));
+    });
+    document.getElementById("form-deposit").addEventListener("submit", handleDepositSubmit);
+
+    // 點擊單筆存錢明細編輯／刪除
+    document.getElementById("deposit-history-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-edit-deposit-id]");
+      if (!btn) return;
+      openEditDepositModal(btn.dataset.editDepositId);
+    });
+
+    // 直接校準總額 Modal
+    document.getElementById("btn-calibrate-totals").addEventListener("click", openCalibrateModal);
+    document.getElementById("btn-close-calibrate").addEventListener("click", closeCalibrateModal);
+    document.getElementById("modal-calibrate").addEventListener("click", (e) => {
+      if (e.target.id === "modal-calibrate") closeCalibrateModal();
+    });
+    document.getElementById("form-calibrate").addEventListener("submit", handleCalibrateSubmit);
+
+    // 頂部同步與設定
     document.getElementById("btn-manual-sync").addEventListener("click", () => flushAndSync(true));
     document.getElementById("btn-open-settings").addEventListener("click", openSettingsModal);
     document.getElementById("btn-banner-setup").addEventListener("click", openSettingsModal);
@@ -1850,7 +1522,7 @@
     });
     document.getElementById("btn-export-json").addEventListener("click", exportJsonBackup);
 
-    // 共用年月選擇器與上下月按鈕
+    // 薪水回溯月份選擇器
     document.getElementById("shared-ym-select").addEventListener("change", (e) => {
       changeSelectedYm(e.target.value);
     });
@@ -1861,7 +1533,7 @@
       changeSelectedYm(shiftYm(state.selectedYm, 1));
     });
 
-    // 總覽半年區間切換
+    // 半年總覽區間切換
     document.querySelectorAll("[data-range-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.overviewMode = btn.dataset.rangeMode;
@@ -1907,7 +1579,6 @@
       }
     });
 
-    // 總覽 6 個月矩陣點擊跳轉
     document.getElementById("overview-matrix-body").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-jump-tab]");
       if (!btn) return;
@@ -1930,62 +1601,11 @@
       openEditSalaryModal(btn.dataset.editSalaryId);
     });
 
-    // 盤點存錢合併頁：首次盤點模式切換與月數調整
-    document.querySelectorAll("[data-first-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.firstCheckupMode = btn.dataset.firstMode;
-        savePrefsToLocalStorage();
-        renderCheckupTargetHeader();
-        updateCheckupLiveVerdict();
-      });
-    });
-
-    document.getElementById("btn-first-m-minus").addEventListener("click", () => {
-      if (state.firstVerifyMonths > 1) {
-        state.firstVerifyMonths -= 1;
-        savePrefsToLocalStorage();
-        renderCheckupTargetHeader();
-        updateCheckupLiveVerdict();
-      }
-    });
-
-    document.getElementById("btn-first-m-plus").addEventListener("click", () => {
-      if (state.firstVerifyMonths < 24) {
-        state.firstVerifyMonths += 1;
-        savePrefsToLocalStorage();
-        renderCheckupTargetHeader();
-        updateCheckupLiveVerdict();
-      }
-    });
-
-    // 一鍵帶入應達金額快捷鈕
-    document.getElementById("btn-fill-target-cash").addEventListener("click", () => {
-      const ctx = computeCheckupContext(state.selectedYm);
-      setMoneyInputValue(document.getElementById("input-asset-cash"), ctx.targetCashLevel);
-      updateCheckupLiveVerdict();
-    });
-
-    document.getElementById("btn-fill-target-bank").addEventListener("click", () => {
-      const ctx = computeCheckupContext(state.selectedYm);
-      setMoneyInputValue(document.getElementById("input-asset-bank"), ctx.targetBankLevel);
-      updateCheckupLiveVerdict();
-    });
-
-    // 盤點儲存與刪除
-    document.getElementById("form-checkup").addEventListener("submit", handleCheckupFormSubmit);
-    document.getElementById("btn-delete-asset").addEventListener("click", handleDeleteAssetMonth);
-
-    document.getElementById("asset-history-list").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-select-ym]");
-      if (!btn) return;
-      changeSelectedYm(btn.dataset.selectYm);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-
-    // 金額輸入框千分位與 NT$ 自動格式化
+    // 綁定所有金額欄位自動千分位
+    bindMoneyInput(document.getElementById("input-deposit-amount"));
+    bindMoneyInput(document.getElementById("input-cal-cash"));
+    bindMoneyInput(document.getElementById("input-cal-bank"));
     bindMoneyInput(document.getElementById("input-salary-amount"));
-    bindMoneyInput(document.getElementById("input-asset-cash"), updateCheckupLiveVerdict);
-    bindMoneyInput(document.getElementById("input-asset-bank"), updateCheckupLiveVerdict);
     bindMoneyInput(document.getElementById("input-goal-cash"));
     bindMoneyInput(document.getElementById("input-goal-bank"));
 
@@ -1994,7 +1614,7 @@
     });
   }
 
-  // ==================== 啟動流程 ====================
+  // ==================== 啟動 ====================
   function init() {
     loadFromLocalStorage();
     populateYearMonthSelectors();
